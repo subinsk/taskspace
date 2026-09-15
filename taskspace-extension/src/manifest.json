@@ -14,6 +14,9 @@
     "storage",
     "activeTab"
   ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'"
   },
@@ -23,14 +26,15 @@
       "https://taskspace.com/*"
     ]
   },
-  "web_accessible_resources": [
+  "content_scripts": [
     {
-      "resources": [
-        "src/tab/index.html"
-      ],
       "matches": [
         "<all_urls>"
-      ]
+      ],
+      "js": [
+        "src/content/index.ts"
+      ],
+      "run_at": "document_start"
     }
   ],
   "background": {

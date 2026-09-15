@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import { config } from '../../config';
 
 export interface AuthRequest extends Request {
     user?: {
@@ -18,11 +19,11 @@ export const authenticate = (req: AuthRequest, res: Response, next: NextFunction
     const token = authHeader.split(' ')[1];
 
     try {
-        if (!process.env.JWT_SECRET) {
+        if (!config.jwtSecret) {
             throw new Error('JWT_SECRET not configured');
         }
 
-        const payload = jwt.verify(token, process.env.JWT_SECRET) as any;
+        const payload = jwt.verify(token, config.jwtSecret) as any;
         req.user = payload;
         next();
     } catch (error) {

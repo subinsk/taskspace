@@ -2,11 +2,11 @@ import { Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import passport from 'passport';
-// import { db } from '../../db'; // Assuming db instance is exported
-// import { users } from '../../db/schema'; // Assuming schema exists
-// import { eq } from 'drizzle-orm';
-
-const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret';
+import { config } from '../../config';
+import { issueAuthCode, consumeAuthCode } from '../../config/authCodes';
+import { db } from '../../data/drizzle';
+import { users } from '../../data/schema';
+import { eq } from 'drizzle-orm';
 
 export const authController = {
     async register(req: Request, res: Response) {
@@ -17,23 +17,26 @@ export const authController = {
                 return res.status(400).json({ error: 'Email and password required' });
             }
 
-            // Check if user exists
-            // const existing = await db.query.users.findFirst({ where: eq(users.email, email) });
-            // if (existing) return res.status(400).json({ error: 'User already exists' });
+            // Check if user already exists
+            const existing = await db.select().from(users).where(eq(users.email, email)).limit(1);
+            if (existing[0]) {
+                return res.status(400).json({ error: 'User already exists' });
+            }
 
             const hashedPassword = await bcrypt.hash(password, 10);
 
-            // Mock DB insert for now if DB not fully wired, or use real DB call
-            // const [user] = await db.insert(users).values({ ... }).returning();
+            const [user] = await db.insert(users).values({
+                email,
+                name: name || email.split('@')[0],
+                password_hash: hashedPassword,
+            }).returning();
 
-            // For MVP without confirmed DB schema in context, we'll simulate success
-            // But we should try to be real.
-            // Let's assume standard Drizzle setup.
+            const token = jwt.sign({ id: user.id }, config.jwtSecret, { expiresIn: '7d' });
 
-            const user = { id: crypto.randomUUID(), email, name }; // Placeholder
-            const token = jwt.sign({ id: user.id }, JWT_SECRET, { expiresIn: '7d' });
-
-            res.status(201).json({ user, token });
+            res.status(201).json({
+                user: { id: user.id, email: user.email, name: user.name },
+                token,
+            });
         } catch (error) {
             console.error('Register error:', error);
             res.status(500).json({ error: 'Registration failed' });
@@ -44,28 +47,35 @@ export const authController = {
         try {
             const { email, password } = req.body;
 
-            // 1. Find user (Mock)
-            // In real app: const user = await db.query.users.findFirst({ where: eq(users.email, email) });
-            const user = { id: 'user-123', email, passwordHash: '$2a$10$...' }; // Mock found user
-
-            // 2. Verify password (Always true for MVP dev mode if needed, or real comparison)
-            // const valid = await bcrypt.compare(password, user.passwordHash);
-            // if (!valid) return res.status(401).json({ error: 'Invalid credentials' });
-
-            // MVP: Accept any login for "demo" purposes if DB is empty, 
-            // OR specifically:
-            if (email === 'demo@taskspace.com' && password === 'demo') {
-                const demoUser = { id: 'demo-user', email, name: 'Demo User' };
-                const token = jwt.sign({ id: demoUser.id }, JWT_SECRET, { expiresIn: '7d' });
-                return res.json({ user: demoUser, token });
+            if (!email || !password) {
+                return res.status(400).json({ error: 'Email and password required' });
             }
 
-            // Allow generic login for now to unblock user
-            const genericUser = { id: crypto.randomUUID(), email, name: email.split('@')[0] };
-            const token = jwt.sign({ id: genericUser.id }, JWT_SECRET, { expiresIn: '7d' });
+            // Find user by email
+            const result = await db.select().from(users).where(eq(users.email, email)).limit(1);
+            const user = result[0];
 
-            res.json({ user: genericUser, token });
+            if (!user) {
+                return res.status(401).json({ error: 'Invalid credentials' });
+            }
+
+            if (!user.password_hash) {
+                return res.status(401).json({ error: 'Please use Google login for this account' });
+            }
+
+            const isValid = await bcrypt.compare(password, user.password_hash);
+            if (!isValid) {
+                return res.status(401).json({ error: 'Invalid credentials' });
+            }
+
+            const token = jwt.sign({ id: user.id }, config.jwtSecret, { expiresIn: '7d' });
+
+            res.json({
+                user: { id: user.id, email: user.email, name: user.name, avatar_url: user.avatar_url },
+                token,
+            });
         } catch (error) {
+            console.error('Login error:', error);
             res.status(500).json({ error: 'Login failed' });
         }
     },
@@ -79,22 +89,20 @@ export const authController = {
     },
 
     googleCallback(req: Request, res: Response, next: NextFunction) {
-        // Handle Google OAuth callback
+        const websiteUrl = config.websiteUrl;
+        const loginUrl = `${websiteUrl}/login`;
         passport.authenticate('google', { session: false }, (err: any, user: any) => {
             if (err) {
                 console.error('Google auth error:', err);
-                return res.redirect('http://localhost:3000/login?error=' + encodeURIComponent('Authentication failed'));
+                return res.redirect(loginUrl + '?error=' + encodeURIComponent('Authentication failed'));
             }
 
             if (!user) {
-                return res.redirect('http://localhost:3000/login?error=' + encodeURIComponent('No user found'));
+                return res.redirect(loginUrl + '?error=' + encodeURIComponent('No user found'));
             }
 
             try {
-                // Generate JWT token
-                const token = jwt.sign({ id: user.id }, JWT_SECRET, { expiresIn: '7d' });
-
-                // Serialize user data
+                const token = jwt.sign({ id: user.id }, config.jwtSecret, { expiresIn: '7d' });
                 const userData = {
                     id: user.id,
                     email: user.email,
@@ -102,15 +110,27 @@ export const authController = {
                     avatar_url: user.avatar_url
                 };
 
-                // Redirect to website callback page
-                const websiteUrl = process.env.WEBSITE_URL || 'http://localhost:3000';
-                const callbackUrl = `${websiteUrl}/auth/callback?token=${token}&user=${encodeURIComponent(JSON.stringify(userData))}`;
-                res.redirect(callbackUrl);
+                // One-time code flow: no token in URL (secure)
+                const code = issueAuthCode(token, userData);
+                res.redirect(`${websiteUrl}/auth/callback?code=${code}`);
             } catch (error) {
                 console.error('Token generation error:', error);
-                res.redirect('http://localhost:3000/login?error=' + encodeURIComponent('Token generation failed'));
+                res.redirect(loginUrl + '?error=' + encodeURIComponent('Token generation failed'));
             }
         })(req, res, next);
+    },
+
+    /** Exchange one-time code for token + user (no token in URL). */
+    async exchange(req: Request, res: Response) {
+        const code = typeof req.query.code === 'string' ? req.query.code.trim() : '';
+        if (!code) {
+            return res.status(400).json({ error: 'Missing code' });
+        }
+        const data = consumeAuthCode(code);
+        if (!data) {
+            return res.status(400).json({ error: 'Invalid or expired code' });
+        }
+        res.json({ token: data.token, user: data.user });
     }
 };
 

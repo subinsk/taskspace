@@ -1,3 +1,4 @@
+import '../config'; // Ensure config (and env) loaded before reading env
 import passport from 'passport';
 import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
 import { Strategy as LocalStrategy } from 'passport-local';
@@ -5,9 +6,7 @@ import bcrypt from 'bcryptjs';
 import { db } from '../data/drizzle';
 import { users } from '../data/schema';
 import { eq } from 'drizzle-orm';
-import dotenv from 'dotenv';
-
-dotenv.config();
+import { config } from './index';
 
 // Local Strategy
 passport.use(new LocalStrategy({
@@ -38,10 +37,10 @@ passport.use(new LocalStrategy({
 }));
 
 // Google Strategy
-if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
+if (config.googleClientId && config.googleClientSecret) {
     passport.use(new GoogleStrategy({
-        clientID: process.env.GOOGLE_CLIENT_ID,
-        clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+        clientID: config.googleClientId,
+        clientSecret: config.googleClientSecret,
         callbackURL: "/api/v1/auth/google/callback"
     }, async (_accessToken, _refreshToken, profile, done) => {
         try {

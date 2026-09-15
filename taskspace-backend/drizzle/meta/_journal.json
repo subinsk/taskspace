@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1769853028194,
+      "tag": "0000_remove_subgroups",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1769853100000,
+      "tag": "0001_remove_ungrouped",
+      "breakpoints": true
+    }
+  ]
+}

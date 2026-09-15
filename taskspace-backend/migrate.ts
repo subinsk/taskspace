@@ -73,25 +73,9 @@ async function main() {
         console.log('✓ Created groups table');
 
         await pool.query(`
-            CREATE TABLE IF NOT EXISTS sub_groups (
-                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                group_id UUID NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
-                title VARCHAR(255) NOT NULL,
-                order_index INTEGER DEFAULT 0,
-                status VARCHAR(50) DEFAULT 'active',
-                version INTEGER DEFAULT 1 NOT NULL,
-                updated_at TIMESTAMP DEFAULT NOW()
-            );
-            
-            CREATE INDEX IF NOT EXISTS idx_sub_groups_group_id ON sub_groups(group_id);
-            CREATE INDEX IF NOT EXISTS idx_sub_groups_updated ON sub_groups(updated_at);
-        `);
-        console.log('✓ Created sub_groups table');
-
-        await pool.query(`
             CREATE TABLE IF NOT EXISTS tabs (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                sub_group_id UUID NOT NULL REFERENCES sub_groups(id) ON DELETE CASCADE,
+                group_id UUID NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
                 title TEXT NOT NULL,
                 url TEXT NOT NULL,
                 favicon TEXT,
@@ -100,7 +84,7 @@ async function main() {
                 updated_at TIMESTAMP DEFAULT NOW()
             );
             
-            CREATE INDEX IF NOT EXISTS idx_tabs_sub_group_id ON tabs(sub_group_id);
+            CREATE INDEX IF NOT EXISTS idx_tabs_group_id ON tabs(group_id);
             CREATE INDEX IF NOT EXISTS idx_tabs_updated ON tabs(updated_at);
         `);
         console.log('✓ Created tabs table');
@@ -115,6 +99,16 @@ async function main() {
             CREATE INDEX IF NOT EXISTS idx_processed_intents_processed_at ON processed_intents(processed_at);
         `);
         console.log('✓ Created processed_intents table');
+
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS user_active_context (
+                user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                workspace_id UUID REFERENCES workspaces(id) ON DELETE SET NULL,
+                group_id UUID REFERENCES groups(id) ON DELETE SET NULL,
+                updated_at TIMESTAMP DEFAULT NOW()
+            );
+        `);
+        console.log('✓ Created user_active_context table');
 
         console.log('\n✅ All tables created successfully!');
 

@@ -1,11 +1,10 @@
+import './config'; // Validate env and load config first
 import http from 'http';
 import app from './app';
-import dotenv from 'dotenv';
+import { config } from './config';
 import { socketService } from './services/socketService';
 
-dotenv.config();
-
-const PORT = process.env.PORT || 3000;
+const PORT = config.port;
 
 const server = http.createServer(app);
 

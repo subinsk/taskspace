@@ -7,9 +7,8 @@ export interface Entity {
 export type MutationType =
     | 'CREATE_WORKSPACE' | 'UPDATE_WORKSPACE' | 'DELETE_WORKSPACE'
     | 'CREATE_GROUP' | 'UPDATE_GROUP' | 'DELETE_GROUP'
-    | 'CREATE_SUBGROUP' | 'UPDATE_SUBGROUP' | 'DELETE_SUBGROUP'
     | 'ADD_TAB' | 'UPDATE_TAB' | 'REMOVE_TAB'
-    | 'move_tab'; // special case for reordering
+    | 'MOVE_TAB'; // special case for reordering
 
 export interface Mutation {
     type: MutationType;
@@ -37,7 +36,7 @@ export type SocketEventType = 'ENTITY_CHANGED' | 'ENTITY_DELETED';
 
 export interface SocketEvent {
     type: SocketEventType;
-    entityType: 'workspace' | 'group' | 'subgroup' | 'tab';
+    entityType: 'workspace' | 'group' | 'tab';
     entity: Entity & any; // Full entity data
     mutationId?: string; // ID of mutation that caused this (to ignore self-echo if needed)
 }

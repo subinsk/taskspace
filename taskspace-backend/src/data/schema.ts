@@ -40,24 +40,9 @@ export const groups = pgTable('groups', {
     };
 });
 
-export const subGroups = pgTable('sub_groups', {
-    id: uuid('id').primaryKey().defaultRandom(),
-    group_id: uuid('group_id').references(() => groups.id, { onDelete: 'cascade' }).notNull(),
-    title: varchar('title', { length: 255 }).notNull(),
-    order_index: integer('order_index').default(0),
-    status: varchar('status', { length: 50 }).default('active'), // 'active', 'archived'
-    version: integer('version').default(1).notNull(),
-    updated_at: timestamp('updated_at').defaultNow(),
-}, (table) => {
-    return {
-        groupIdIdx: index('idx_sub_groups_group_id').on(table.group_id),
-        updatedIdx: index('idx_sub_groups_updated').on(table.updated_at),
-    };
-});
-
 export const tabs = pgTable('tabs', {
     id: uuid('id').primaryKey().defaultRandom(),
-    sub_group_id: uuid('sub_group_id').references(() => subGroups.id, { onDelete: 'cascade' }).notNull(),
+    group_id: uuid('group_id').references(() => groups.id, { onDelete: 'cascade' }).notNull(),
     title: text('title').notNull(),
     url: text('url').notNull(),
     favicon: text('favicon'),
@@ -66,7 +51,7 @@ export const tabs = pgTable('tabs', {
     updated_at: timestamp('updated_at').defaultNow(),
 }, (table) => {
     return {
-        subGroupIdIdx: index('idx_tabs_sub_group_id').on(table.sub_group_id),
+        groupIdIdx: index('idx_tabs_group_id').on(table.group_id),
         updatedIdx: index('idx_tabs_updated').on(table.updated_at),
     };
 });
@@ -79,4 +64,12 @@ export const processedIntents = pgTable('processed_intents', {
     return {
         processedAtIdx: index('idx_processed_intents_processed_at').on(table.processed_at),
     };
+});
+
+/** Last active workspace/group per user (for restore on reload). */
+export const userActiveContext = pgTable('user_active_context', {
+    user_id: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+    workspace_id: uuid('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
+    group_id: uuid('group_id').references(() => groups.id, { onDelete: 'cascade' }),
+    updated_at: timestamp('updated_at').defaultNow(),
 });

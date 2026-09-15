@@ -1,30 +1,15 @@
 export type EntityId = string;
 export type Timestamp = number;
 
-export const SubGroupStatus = {
-    ACTIVE: 'ACTIVE',
-    PAUSED: 'PAUSED',
-    DONE: 'DONE',
-} as const;
-export type SubGroupStatus = typeof SubGroupStatus[keyof typeof SubGroupStatus];
-
 export interface TabItem {
     id: EntityId;
     chromeTabId: number;
     title: string;
     url: string;
     favIconUrl?: string;
-    subGroupId: EntityId;
-    createdAt: Timestamp;
-}
-
-export interface SubGroup {
-    id: EntityId;
     groupId: EntityId;
-    title: string;
-    status: SubGroupStatus;
-    order: number;
     createdAt: Timestamp;
+    version: number;
 }
 
 export interface Group {
@@ -50,7 +35,6 @@ export interface Workspace {
 export interface DomainState {
     workspaces: Record<EntityId, Workspace>;
     groups: Record<EntityId, Group>;
-    subGroups: Record<EntityId, SubGroup>;
     tabs: Record<EntityId, TabItem>;
     activeWorkspaceId?: EntityId;
 }
@@ -58,7 +42,6 @@ export interface DomainState {
 export type MutationType =
     | 'CREATE_WORKSPACE' | 'UPDATE_WORKSPACE' | 'DELETE_WORKSPACE'
     | 'CREATE_GROUP' | 'UPDATE_GROUP' | 'DELETE_GROUP'
-    | 'CREATE_SUBGROUP' | 'UPDATE_SUBGROUP' | 'DELETE_SUBGROUP'
     | 'ADD_TAB' | 'UPDATE_TAB' | 'REMOVE_TAB'
     | 'MOVE_TAB';
 
@@ -79,8 +62,11 @@ export interface Intent {
     createdAt: Timestamp;
 }
 
-// Persisted Local State
+// Persisted Local State (schema version for migrations)
+export const CURRENT_SCHEMA_VERSION = 1;
+
 export interface LocalState {
+    version?: number; // schema version; missing = 0 (legacy)
     serverState: DomainState; // authoritative state from server
     pendingIntents: Intent[]; // local mutations waiting to sync
     lastSyncTimestamp: Timestamp;
