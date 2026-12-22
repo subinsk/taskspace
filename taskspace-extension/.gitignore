@@ -2,3 +2,5 @@ node_modules/
 dist/
 dist-zip/
 *.log
+extension.zip
+.env.production

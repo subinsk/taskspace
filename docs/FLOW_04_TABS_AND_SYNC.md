@@ -1,5 +1,7 @@
 # Flow 4: Tabs (Add / Update / Delete) & Sync
 
+> **Outdated in part.** The extension's tab tracking and sync were rewritten in December 2026. See [TAB_TRACKING.md](TAB_TRACKING.md) for how they work now.
+
 **Audit scope:** Tab creation in the browser, extension tracking, sync to backend (mutate), and website CRUD for tabs.  
 **Principal Engineer / CTO audit checklist.**
 

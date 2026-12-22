@@ -1,12 +1,13 @@
 import type { Intent, LocalState, Mutation } from '../../shared/models/types';
 import { storageService } from '../../shared/storage';
+import { CONFIG } from '../../shared/constants';
 
 const generateUUID = () => crypto.randomUUID();
 
 // FIX #5: Intent queue limits and cleanup
 const MAX_QUEUE_SIZE = 1000;
-const MAX_INTENT_AGE_MS = 24 * 60 * 60 * 1000; // 24 hours
-const MAX_RETRIES = 3;
+const MAX_INTENT_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days: being offline for a while must not lose tabs
+const MAX_RETRIES = CONFIG.SYNC.MAX_RETRIES;
 
 export const intentQueue = {
     // FIX #5: Cleanup stale and failed intents
@@ -44,6 +45,19 @@ export const intentQueue = {
         
         const state = await storageService.getLocalState();
         if (!state) throw new Error('State not initialized');
+
+        // Merge edits to the same tab: a single page load produces separate address, title and icon changes
+        if (mutation.type === 'UPDATE_TAB') {
+            const earlier = state.pendingIntents.filter((i) =>
+                i.mutation.entityId === mutation.entityId && (i.mutation.type === 'UPDATE_TAB' || i.mutation.type === 'ADD_TAB')).at(-1);
+            // Once sent, even without an answer, the server may have it and would ignore a changed resend
+            if (earlier?.status === 'PENDING') {
+                const merged: Intent = { ...earlier, mutation: { ...earlier.mutation, payload: { ...earlier.mutation.payload, ...mutation.payload } } };
+                const pendingIntents = state.pendingIntents.map((i) => (i.id === earlier.id ? merged : i));
+                await storageService.saveLocalState({ ...state, pendingIntents }, { priority: true });
+                return merged;
+            }
+        }
 
         // FIX #5: Check queue size limit
         if (state.pendingIntents.length >= MAX_QUEUE_SIZE) {
@@ -89,8 +103,13 @@ export const intentQueue = {
         return state ? state.pendingIntents : [];
     },
 
+    /** Record that this intent is about to be sent. */
     async markSyncing(intentId: string): Promise<void> {
-        // Optimistic update status if needed
-        console.log('Marking intent as syncing:', intentId);
-    }
+        const state = await storageService.getLocalState();
+        if (!state) return;
+        await storageService.saveLocalState({
+            ...state,
+            pendingIntents: state.pendingIntents.map((i) => (i.id === intentId ? { ...i, status: 'SYNCING' as const } : i)),
+        }, { priority: true });
+    },
 };

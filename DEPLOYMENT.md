@@ -26,18 +26,14 @@ Complete guide to deploy TaskSpace using free services: **Vercel** (website), **
 2. Copy the **Connection String** (looks like: `postgresql://user:pass@host/dbname?sslmode=require`)
 3. Save this - you'll need it for Render
 
-### Step 3: Run Migrations (Optional)
-If you have Drizzle migrations:
+### Step 3: Create the tables
+From your own computer:
 ```bash
-# Install Neon serverless driver if needed
-npm install @neondatabase/serverless
-
-# Set your connection string
-export DATABASE_URL="your-neon-connection-string"
-
-# Run migrations
-npx drizzle-kit push
+cd taskspace-backend
+npm install
+DATABASE_URL="your-neon-connection-string" npm run db:create-tables
 ```
+It is safe to run again.
 
 ---
 
@@ -58,7 +54,7 @@ Ensure your code is pushed to GitHub with all recent changes.
 - **Branch**: `main`
 - **Root Directory**: `taskspace-backend`
 - **Runtime**: `Node`
-- **Build Command**: `npm install && npm run build`
+- **Build Command**: `npm ci --include=dev && npm run build`
 - **Start Command**: `npm start`
 - **Instance Type**: `Free`
 
@@ -68,15 +64,19 @@ Click **Advanced** → **Add Environment Variable** and add:
 | Key | Value |
 |-----|-------|
 | `NODE_ENV` | `production` |
-| `PORT` | `3000` |
 | `DATABASE_URL` | Your Neon connection string |
-| `DB_HOST` | Extract from Neon connection string |
-| `DB_USER` | Extract from Neon connection string |
-| `DB_PASSWORD` | Extract from Neon connection string |
-| `DB_NAME` | Extract from Neon connection string |
-| `DB_PORT` | `5432` |
-| `JWT_SECRET` | Generate a secure random string (e.g., `openssl rand -base64 32`) |
-| `CORS_ORIGIN` | Your Vercel URL (add after website deployment) |
+| `JWT_SECRET` | At least 32 random characters (e.g., `openssl rand -base64 32`) |
+| `WEBSITE_URL` | Your website's address, without a trailing slash (add after website deployment) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional, for Google sign-in |
+
+Render sets `PORT` itself. For Google sign-in, add `https://<your backend>/api/v1/auth/google/callback` as a redirect
+address in Google Cloud.
+
+Optional: `TRUST_PROXY` (default `1`; set it to the number of proxies in front of the server, or `0` for none),
+`RATE_LIMIT_MAX` (default `3000`) and `AUTH_RATE_LIMIT_MAX` (default `30` failed attempts), both per visitor per 15 minutes.
+
+> [!NOTE]
+> Run a single instance. Google sign-in codes and rate limits are kept in memory, so they are not shared between instances.
 
 ### Step 5: Deploy
 1. Click **Create Web Service**
@@ -94,11 +94,10 @@ Click **Advanced** → **Add Environment Variable** and add:
 1. Go to [Vercel Dashboard](https://vercel.com/dashboard)
 2. Click **Add New** → **Project**
 3. Import your GitHub repository
-4. Select `taskspace` repository
+4. Select the `taskspace-website` repository
 
 ### Step 2: Configure Project
 - **Framework Preset**: `Next.js`
-- **Root Directory**: `taskspace-website`
 - **Build Command**: `npm run build` (auto-detected)
 - **Output Directory**: `.next` (auto-detected)
 - **Install Command**: `npm install` (auto-detected)
@@ -108,31 +107,36 @@ Add these environment variables:
 
 | Key | Value |
 |-----|-------|
-| `NEXT_PUBLIC_API_URL` | Your Render backend URL |
+| `NEXT_PUBLIC_API_URL` | Your Render backend URL followed by `/api/v1` |
 
 ### Step 4: Deploy
 1. Click **Deploy**
 2. Wait for deployment (2-5 minutes)
 3. Copy your website URL (e.g., `https://taskspace.vercel.app`)
 
-### Step 5: Update Backend CORS
+### Step 5: Tell the backend about the website
 1. Go back to Render dashboard
 2. Navigate to your backend service
-3. Update `CORS_ORIGIN` environment variable with your Vercel URL
+3. Set `WEBSITE_URL` to your Vercel URL
 4. Render will automatically redeploy
 
 ---
 
 ## 4. Extension Deployment (Chrome Web Store)
 
-### Step 1: Build Extension
+### Step 1: Set the live addresses
 ```bash
 cd taskspace-extension
+cp .env.example .env.production
+```
+Edit `.env.production`: `VITE_WEBSITE_URL` is your website, and `VITE_API_BASE_URL` is your backend followed by `/api/v1`.
+The extension only works on the website address it was built for.
+
+### Step 2: Build
+```bash
+npm install
 npm run package
 ```
-
-### Step 2: Update Extension Config
-If your extension needs to connect to the backend, update the API URL in your extension code to point to your Render backend.
 
 ### Step 3: Upload to Chrome Web Store
 1. Go to [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole)
@@ -148,14 +152,15 @@ If your extension needs to connect to the backend, update the API URL in your ex
 
 ## 5. Post-Deployment Configuration
 
-### Update Website API Endpoint
-If not using environment variables, update your website code to use the Render backend URL.
+### Link to the extension
+Once the extension is published, replace the generic Chrome Web Store link behind the website's **Install Extension**
+buttons with its own page.
 
 ### Test the Deployment
 1. Visit your Vercel website
 2. Test user registration/login
 3. Verify database connections
-4. Test extension (if applicable)
+4. Do the manual checks in [docs/TEST_PLAN.md](docs/TEST_PLAN.md)
 
 ### Monitor Services
 - **Vercel**: [vercel.com/dashboard](https://vercel.com/dashboard) - Check deployment logs
@@ -198,7 +203,7 @@ If not using environment variables, update your website code to use the Render b
 - Ensure database connection string is correct
 
 ### CORS Errors
-- Verify `CORS_ORIGIN` in Render matches your Vercel URL exactly
+- Verify `WEBSITE_URL` in Render matches your Vercel URL exactly
 - Include protocol (`https://`)
 
 ### Database Connection Failed

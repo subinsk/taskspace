@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * FIX #26: Unit tests for critical sanitization paths
  */

@@ -27,10 +27,11 @@ describe('Domain Logic: Hierarchy', () => {
     it('should have valid TabItem with groupId', () => {
         const mockTab: TabItem = {
             id: 't-1',
-            chromeTabId: 1,
             title: 'Tab',
             url: 'https://example.com',
             groupId: 'g-1',
+            order: 0,
+            version: 1,
             createdAt: Date.now()
         };
         expect(mockTab.groupId).toBe('g-1');

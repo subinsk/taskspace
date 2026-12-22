@@ -25,6 +25,18 @@ export interface WorkspaceTree {
     groups: WorkspaceTreeGroup[];
 }
 
+/** The server answered, but refused the request. */
+export class ApiError extends Error {
+    readonly status: number;
+    readonly body: { error?: string; conflict?: { version?: number } };
+
+    constructor(status: number, body: ApiError['body'] = {}) {
+        super(`Request failed: ${status} ${body.error ?? ''}`.trim());
+        this.status = status;
+        this.body = body;
+    }
+}
+
 export class ApiClient {
     // FIX #21: Prefer session storage (cleared when browser closes); fallback to local for existing sessions
     private static async getToken(): Promise<string | null> {
@@ -37,58 +49,22 @@ export class ApiClient {
         return (local[CONFIG.STORAGE_KEYS.AUTH_TOKEN] as string | undefined) ?? null;
     }
 
+    static async isSignedIn(): Promise<boolean> {
+        return (await this.getToken()) !== null;
+    }
+
     private static async getAuthHeaders(): Promise<Record<string, string>> {
         const token = await this.getToken();
-        if (!token) throw new Error('No auth token available');
+        if (!token) throw new ApiError(401, { error: 'Not signed in' });
         return {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${token}`,
         };
     }
 
-    // FIX #3: Network timeout and retry logic with exponential backoff
-    private static async fetchWithRetry(
-        url: string, 
-        options: RequestInit, 
-        retries = 3
-    ): Promise<Response> {
-        for (let attempt = 0; attempt < retries; attempt++) {
-            try {
-                const controller = new AbortController();
-                const timeout = setTimeout(() => controller.abort(), 10000); // 10s timeout
-                
-                const response = await fetch(url, {
-                    ...options,
-                    signal: controller.signal
-                });
-                
-                clearTimeout(timeout);
-                
-                // Retry on server errors (5xx), not client errors (4xx)
-                if (response.status >= 500 && attempt < retries - 1) {
-                    const delay = Math.pow(2, attempt) * 1000; // Exponential backoff
-                    console.warn(`[API] Server error ${response.status}, retrying in ${delay}ms (attempt ${attempt + 1}/${retries})`);
-                    await this.sleep(delay);
-                    continue;
-                }
-                
-                return response;
-            } catch (err: any) {
-                if (err.name === 'AbortError') {
-                    console.warn(`[API] Request timeout (attempt ${attempt + 1}/${retries})`);
-                }
-                if (attempt === retries - 1) {
-                    throw new Error(`Network request failed after ${retries} attempts: ${err.message}`);
-                }
-                const delay = Math.pow(2, attempt) * 1000;
-                await this.sleep(delay);
-            }
-        }
-        throw new Error('Max retries exceeded');
-    }
-
-    private static sleep(ms: number): Promise<void> {
-        return new Promise(resolve => setTimeout(resolve, ms));
+    /** A hung request must not hold up later ones. Retrying is the sync queue's job. */
+    private static fetchWithTimeout(url: string, options: RequestInit): Promise<Response> {
+        return fetch(url, { ...options, signal: AbortSignal.timeout(10_000) });
     }
 
     static async getActiveContext(): Promise<ActiveContext | null> {
@@ -118,28 +94,23 @@ export class ApiClient {
     static async syncMutations(mutations: Mutation[]): Promise<{ results: MutationResult[], timestamp: number }> {
         const headers = await this.getAuthHeaders();
         
-        // FIX #3: Use retry logic
         // FIX #22: Custom header for mutate (CSRF-style: only our client sends this)
         const mutateHeaders = { ...headers, 'X-Client': 'TaskSpace-Extension' };
-        const response = await this.fetchWithRetry(`${CONFIG.API_BASE_URL}/sync/mutate`, {
+        const response = await this.fetchWithTimeout(`${CONFIG.API_BASE_URL}/sync/mutate`, {
             method: 'POST',
             headers: mutateHeaders,
             body: JSON.stringify({ mutations })
         });
 
         if (!response.ok) {
-            if (response.status === 401) {
-                console.error('[API] Auth failed during sync - token may be expired');
-                // TODO: Trigger re-login flow
-            }
-            throw new Error(`Sync failed: ${response.status} ${response.statusText}`);
+            throw new ApiError(response.status, await response.json().catch(() => ({})));
         }
 
         return await response.json();
     }
 
-    // FIX #6-7: Pull delta for multi-device sync
-    static async pullDelta(since: number): Promise<{
+    /** Everything the user has saved, or null if signed out or unreachable. */
+    static async pullAll(): Promise<{
         changes: {
             workspaces: any[];
             groups: any[];
@@ -150,23 +121,17 @@ export class ApiClient {
         try {
             const token = await this.getToken();
             if (!token) return null;
-            
-            const response = await this.fetchWithRetry(
-                `${CONFIG.API_BASE_URL}/sync/pull?since=${since}`,
-                { 
-                    method: 'GET',
-                    headers: { 'Authorization': `Bearer ${token}` } 
-                }
-            );
-            
+
+            const response = await this.fetchWithTimeout(`${CONFIG.API_BASE_URL}/sync/pull?since=0`, {
+                headers: { 'Authorization': `Bearer ${token}` },
+            });
             if (!response.ok) {
-                console.error('[API] Pull delta failed:', response.status);
+                console.error('[API] Pull failed:', response.status);
                 return null;
             }
-            
             return await response.json();
         } catch (error) {
-            console.error('[API] Pull delta error:', error);
+            console.error('[API] Pull error:', error);
             return null;
         }
     }

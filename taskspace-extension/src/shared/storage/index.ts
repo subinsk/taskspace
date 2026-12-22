@@ -4,8 +4,8 @@ import { CONFIG } from '../constants';
 
 const STORAGE_KEY = CONFIG.STORAGE_KEYS.LOCAL_STATE;
 
-// Initial Empty State (always current schema version)
-const INITIAL_STATE: LocalState = {
+// Initial Empty State (always current schema version). A function, because the state is edited in place.
+const initialState = (): LocalState => ({
     version: CURRENT_SCHEMA_VERSION,
     serverState: {
         workspaces: {},
@@ -14,10 +14,11 @@ const INITIAL_STATE: LocalState = {
     },
     pendingIntents: [],
     lastSyncTimestamp: 0,
-};
+});
 
 class DebouncedStorage {
     private cache: LocalState | null = null;
+    private loading: Promise<LocalState> | null = null;
     private writeTimer: ReturnType<typeof setTimeout> | null = null;
     private readonly DEBOUNCE_MS = CONFIG.SYNC.DEBOUNCE_MS;
 
@@ -45,7 +46,7 @@ class DebouncedStorage {
     private migrate(state: LocalState): LocalState {
         const version = state.version ?? 0;
         if (version >= CURRENT_SCHEMA_VERSION) return state;
-        let migrated = { ...state };
+        const migrated = { ...state };
         if (version < 1) {
             migrated.version = 1;
             if (!migrated.serverState) {
@@ -57,7 +58,14 @@ class DebouncedStorage {
         return migrated as LocalState;
     }
 
+    /** Load once. Re-reading storage would discard changes that are not written yet. */
     async init(): Promise<LocalState> {
+        if (this.cache) return this.cache;
+        this.loading ??= this.load().finally(() => { this.loading = null; });
+        return this.loading;
+    }
+
+    private async load(): Promise<LocalState> {
         try {
             const result = await chrome.storage.local.get(STORAGE_KEY);
             const state = result[STORAGE_KEY];
@@ -78,12 +86,12 @@ class DebouncedStorage {
             
             // Corrupted or missing - reset
             console.warn('[STORAGE] Invalid state detected, initializing fresh state');
-            this.cache = INITIAL_STATE;
+            this.cache = initialState();
             await this.persistState(this.cache);
             return this.cache;
         } catch (error) {
-            console.error('[STORAGE] Failed to init, using INITIAL_STATE:', error);
-            this.cache = INITIAL_STATE;
+            console.error('[STORAGE] Failed to init, using an empty state:', error);
+            this.cache = initialState();
             return this.cache;
         }
     }
@@ -141,7 +149,9 @@ class DebouncedStorage {
     }
 
     async clearState(): Promise<void> {
-        this.cache = null;
+        if (this.writeTimer) clearTimeout(this.writeTimer);
+        this.writeTimer = null;
+        this.cache = initialState();
         await chrome.storage.local.remove(STORAGE_KEY);
     }
 

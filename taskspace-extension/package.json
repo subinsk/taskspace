@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "package": "npm run build && bestzip extension.zip dist/*"
+    "package": "npm run build && cd dist && bestzip ../extension.zip *"
   },
   "dependencies": {},
   "devDependencies": {

@@ -1,17 +1,23 @@
+/** Set at build time by vite.config.ts from VITE_WEBSITE_URL / VITE_API_BASE_URL */
+declare const __WEBSITE_URL__: string;
+declare const __API_BASE_URL__: string;
+
 export const CONFIG = {
-    API_BASE_URL: 'http://localhost:3001/api/v1',
-    WEBSITE_URL: 'http://localhost:3000',
-    WEBSITE_LOGIN_URL: 'http://localhost:3000/login',
-    WEBSITE_APP_URL: 'http://localhost:3000/app',
+    API_BASE_URL: __API_BASE_URL__,
+    WEBSITE_URL: __WEBSITE_URL__,
+    WEBSITE_LOGIN_URL: `${__WEBSITE_URL__}/login`,
     STORAGE_KEYS: {
         LOCAL_STATE: 'taskspace_local_state',
         AUTH_TOKEN: 'auth_token',
-        MIGRATION_VERSION: 'taskspace_migration_version'
+        MIGRATION_VERSION: 'taskspace_migration_version',
+        LAST_USER_ID: 'taskspace_last_user_id'
     },
     SYNC: {
+        /** How long to gather changes before sending; a page load alone causes several */
         DEBOUNCE_MS: 500,
-        RETRY_DELAY_MS: 1000,
-        MAX_RETRIES: 3,
-        PERIODIC_SYNC_INTERVAL_MS: 5000 // Batch sync every 5 seconds
+        RETRY_DELAY_MS: 10000,
+        MAX_RETRIES: 10,
+        /** Safety net for changes left unsent when the service worker was stopped */
+        ALARM_PERIOD_MINUTES: 1
     }
 };

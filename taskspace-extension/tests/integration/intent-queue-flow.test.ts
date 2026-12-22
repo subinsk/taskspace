@@ -65,12 +65,12 @@ describe('Intent queue flow (integration)', () => {
             type: 'ADD_TAB',
             entityId: 'old',
             version: 0,
-            timestamp: Date.now() - 25 * 60 * 60 * 1000,
-            payload: { id: 'old', groupId: 'g1', title: 'Old', url: 'https://old.com', chromeTabId: 1, createdAt: Date.now() - 25 * 60 * 60 * 1000 },
+            timestamp: Date.now() - 31 * 24 * 60 * 60 * 1000,
+            payload: { id: 'old', groupId: 'g1', title: 'Old', url: 'https://old.com', chromeTabId: 1, createdAt: Date.now() - 31 * 24 * 60 * 60 * 1000 },
         };
         await intentQueue.add(oldMutation);
         if (mockState.pendingIntents[0]) {
-            mockState.pendingIntents[0].createdAt = Date.now() - 25 * 60 * 60 * 1000;
+            mockState.pendingIntents[0].createdAt = Date.now() - 31 * 24 * 60 * 60 * 1000;
         }
 
         await intentQueue.cleanup();

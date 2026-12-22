@@ -1,13 +1,14 @@
 /// <reference types="vitest" />
-/// <reference types="vitest" />
 import { defineConfig } from 'vitest/config';
-import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
+import { addresses } from './addresses';
+
+const { websiteUrl, apiBaseUrl } = addresses({});
 
 export default defineConfig({
-    plugins: [react()],
+    define: { __WEBSITE_URL__: JSON.stringify(websiteUrl), __API_BASE_URL__: JSON.stringify(apiBaseUrl) },
     test: {
-        environment: 'jsdom',
+        environment: 'node',
         globals: true,
         setupFiles: './tests/setup.ts',
         alias: {

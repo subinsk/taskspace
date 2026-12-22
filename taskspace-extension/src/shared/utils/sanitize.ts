@@ -45,6 +45,7 @@ export function sanitizeTitle(title: string | undefined): string {
     if (!title) return 'New Tab';
     
     // Remove control characters
+    // eslint-disable-next-line no-control-regex
     let sanitized = title.replace(/[\x00-\x1F\x7F]/g, '');
     
     // Limit length

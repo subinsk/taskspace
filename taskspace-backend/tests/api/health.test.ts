@@ -1,5 +1,10 @@
 import request from 'supertest';
+import jwt from 'jsonwebtoken';
 import app from '../../src/app';
+import { config } from '../../src/config';
+import { db } from '../../src/data/drizzle';
+
+afterAll(() => (db.$client as { end(): Promise<void> }).end());
 
 describe('Backend API', () => {
     it('GET /health returns status and db (200 or 503)', async () => {
@@ -25,12 +30,21 @@ describe('Backend API', () => {
         expect(res.statusCode).toEqual(401);
     });
 
-    it('POST /api/v1/sync/mutate without X-Client returns 403', async () => {
+    it('POST /api/v1/sync/mutate when signed in but without X-Client returns 403', async () => {
+        const token = jwt.sign({ id: '00000000-0000-4000-8000-000000000000' }, config.jwtSecret);
         const res = await request(app)
             .post('/api/v1/sync/mutate')
-            .set('Authorization', 'Bearer fake-token')
+            .set('Authorization', `Bearer ${token}`)
             .send({ mutations: [] });
         expect(res.statusCode).toEqual(403);
+    });
+
+    it('slows down password guessing', async () => {
+        const guess = () => request(app).post('/api/v1/auth/login').send({});
+        for (let i = 0; i < config.authRateLimitMax; i++) await guess().expect(400);
+        const res = await guess();
+        expect(res.statusCode).toEqual(429);
+        expect(res.body).toHaveProperty('error');
     });
 
     it('GET /api/v1/auth/exchange without code returns 400', async () => {

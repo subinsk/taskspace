@@ -2,15 +2,22 @@ import { intentQueue } from './intentQueue';
 import { storageService } from '../../shared/storage';
 import { type Intent, type DomainState, type Mutation } from '../../shared/models/types';
 import { MessageType } from '../../shared/messages/types';
-import { ApiClient } from '../api/client';
+import { CONFIG } from '../../shared/constants';
+import { ApiClient, ApiError } from '../api/client';
+import { tabSession } from '../tabSession';
 import { telemetry } from '../../shared/telemetry';
+
+const SYNC_ALARM = 'taskspace_sync';
+
+/** What to do with a change the server did not accept. */
+type Outcome = 'retry-now' | 'retry-later' | 'drop';
 
 export class SyncManager {
     static instance: SyncManager;
 
-    private isSyncing = false;
-    private periodicSyncTimer: ReturnType<typeof setTimeout> | null = null;
-    
+    private network: Promise<unknown> = Promise.resolve();
+    private pushTimer: ReturnType<typeof setTimeout> | null = null;
+
     // FIX #10: Debounce broadcasts to reduce overhead
     private broadcastTimer: ReturnType<typeof setTimeout> | null = null;
     private readonly BROADCAST_DEBOUNCE_MS = 100;
@@ -22,66 +29,38 @@ export class SyncManager {
         return SyncManager.instance;
     }
 
+    /**
+     * Run every time the service worker starts. Timers die with the worker, so an alarm
+     * makes sure changes queued just before it stopped still get sent.
+     */
+    start() {
+        chrome.alarms.onAlarm.addListener((alarm) => {
+            if (alarm.name === SYNC_ALARM) this.schedulePush(0);
+        });
+        chrome.alarms.create(SYNC_ALARM, { periodInMinutes: CONFIG.SYNC.ALARM_PERIOD_MINUTES });
+        this.schedulePush(CONFIG.SYNC.DEBOUNCE_MS);
+    }
+
+    /** Send local changes, then load everything from the server. */
     async init() {
-        console.log('SyncManager initializing...');
         await storageService.init();
-
-        // FIX #6-7: Pull changes from server first (multi-device sync)
-        console.log('[SYNC] Pulling changes from server...');
-        await this.pullChangesFromServer();
-
-        // Then push local changes
-        console.log('[SYNC] Initial sync on extension startup...');
-        await this.processQueue();
-
-        // Start adaptive periodic batch sync
-        this.startPeriodicSync();
+        await this.push();
+        await this.pull();
     }
 
-    // FIX #9: Adaptive polling based on queue size
-    private startPeriodicSync() {
-        if (this.periodicSyncTimer) {
-            clearTimeout(this.periodicSyncTimer);
-        }
-
-        console.log(`[SYNC] Starting adaptive periodic batch sync`);
-        
-        const adaptiveSync = async () => {
-            try {
-                const intents = await intentQueue.getPending();
-                
-                // Adjust interval based on queue size
-                let interval: number;
-                if (intents.length === 0) {
-                    interval = 30000; // 30s if idle
-                } else if (intents.length > 10) {
-                    interval = 2000; // 2s if backlog
-                } else {
-                    interval = 5000; // 5s normal
-                }
-                
-                if (intents.length > 0) {
-                    await this.processQueue();
-                }
-                
-                // Schedule next sync with adaptive interval
-                this.periodicSyncTimer = setTimeout(adaptiveSync, interval);
-            } catch (err) {
-                console.error('[SYNC] Periodic sync failed:', err);
-                // Retry after 10s on error
-                this.periodicSyncTimer = setTimeout(adaptiveSync, 10000);
-            }
-        };
-        
-        adaptiveSync();
+    /** One server exchange at a time, so a pull can never miss a change that is mid-send. */
+    private oneAtATime<T>(work: () => Promise<T>): Promise<T> {
+        const run = this.network.then(work, work);
+        this.network = run.catch(() => {});
+        return run;
     }
 
-    stopPeriodicSync() {
-        if (this.periodicSyncTimer) {
-            clearTimeout(this.periodicSyncTimer);
-            this.periodicSyncTimer = null;
-            console.log('[SYNC] Periodic sync stopped');
-        }
+    private schedulePush(delayMs: number) {
+        if (this.pushTimer) clearTimeout(this.pushTimer);
+        this.pushTimer = setTimeout(() => {
+            this.pushTimer = null;
+            this.push().catch((err) => console.error('[SYNC] Push failed:', err));
+        }, delayMs);
     }
 
     // Returns Server State + Optimistic Intents applied
@@ -132,11 +111,11 @@ export class SyncManager {
                 if (p?.id && typeof p.groupId === 'string') {
                     state.tabs[p.id] = {
                         id: p.id,
-                        chromeTabId: typeof p.chromeTabId === 'number' ? p.chromeTabId : 0,
                         title: p.title ?? 'New Tab',
                         url: p.url ?? '',
                         favIconUrl: p.favIconUrl ?? undefined,
                         groupId: p.groupId,
+                        order: 1 + Math.max(-1, ...Object.values(state.tabs).filter((t) => t.groupId === p.groupId).map((t) => t.order)),
                         createdAt: typeof p.createdAt === 'number' ? p.createdAt : Date.now(),
                         version: 1,
                     };
@@ -152,7 +131,6 @@ export class SyncManager {
                         ...(p.title != null && { title: p.title }),
                         ...(p.url != null && { url: p.url }),
                         ...(p.favIconUrl !== undefined && { favIconUrl: p.favIconUrl ?? undefined }),
-                        // Note: chromeTabId removed - it's local-only, updated via updateLocalTabField()
                     };
                 }
                 break;
@@ -165,93 +143,86 @@ export class SyncManager {
         }
     }
 
-    async processQueue() {
-        if (this.isSyncing) return;
-        this.isSyncing = true;
+    /** Send queued changes in order. */
+    async push(): Promise<void> {
+        return this.oneAtATime(async () => {
+            for (;;) {
+                const [intent] = await intentQueue.getPending();
+                if (!intent) return;
 
-        try {
-            const intents = await intentQueue.getPending();
-            if (intents.length === 0) {
-                // No pending changes - skip this batch
-                return;
-            }
-
-            if (!navigator.onLine) {
-                console.log('[SYNC] Offline. Skipping batch sync.');
-                return;
-            }
-
-            console.log(`[SYNC] 📦 Batch syncing ${intents.length} pending changes to DB...`);
-
-            // Process one by one (FIFO) to ensure order
-            for (const intent of intents) {
+                await intentQueue.markSyncing(intent.id);
                 try {
-                    const syncResult = await this.syncIntent(intent);
+                    const { results } = await ApiClient.syncMutations([await this.withCurrentVersion(intent)]);
+                    await this.confirm(intent, results?.[0]?.newVersion);
                     telemetry.track('sync_success', { intentId: intent.id, type: intent.mutation.type });
-                    // Apply mutation to serverState and remove intent in one write so tabs/groups persist locally
-                    const state = await storageService.getLocalState();
-                    if (state) {
-                        this.applyMutationToState(state.serverState, intent.mutation);
-                        // Update version in serverState using the confirmed server version
-                        if (syncResult?.newVersion != null) {
-                            const entityId = intent.mutation.entityId;
-                            if (state.serverState.tabs[entityId]) {
-                                state.serverState.tabs[entityId].version = syncResult.newVersion;
-                            }
-                        }
-                        await storageService.saveLocalState({
-                            ...state,
-                            serverState: state.serverState,
-                            pendingIntents: state.pendingIntents.filter((i) => i.id !== intent.id),
-                        });
-                    } else {
-                        await intentQueue.remove(intent.id);
-                    }
-                } catch (err: any) {
-                    const isConflict = err?.message?.includes('409') || err?.statusCode === 409;
-                    telemetry.track(isConflict ? 'sync_conflict' : 'sync_failure', { intentId: intent.id, type: intent.mutation.type });
-                    console.error('Failed to sync intent:', intent.id, err);
-
-                    // 409 = version conflict / entity gone on server. Retrying with the same stale
-                    // version will never succeed, so drop the intent immediately to stop the loop.
-                    // Other errors: bump retry count and drop after MAX_RETRIES so we don't retry forever.
-                    const state = await storageService.getLocalState();
-                    if (state) {
-                        const MAX_RETRIES = 3;
-                        const updated = state.pendingIntents
-                            .map((i) => (i.id === intent.id ? { ...i, retries: i.retries + 1 } : i))
-                            .filter((i) => {
-                                if (i.id !== intent.id) return true;
-                                if (isConflict) {
-                                    console.warn(`[SYNC] Dropping conflicted intent ${i.id} (409 — server state diverged)`);
-                                    return false;
-                                }
-                                if (i.retries >= MAX_RETRIES) {
-                                    console.warn(`[SYNC] Dropping intent ${i.id} after ${i.retries} retries`);
-                                    return false;
-                                }
-                                return true;
-                            });
-                        await storageService.saveLocalState({ ...state, pendingIntents: updated });
-                    }
-                    break;
+                } catch (err) {
+                    const outcome = await this.handleFailure(intent, err);
+                    if (outcome === 'retry-later') return;
                 }
             }
-        } finally {
-            this.isSyncing = false;
+        });
+    }
+
+    /** Edits are queued before earlier ones are confirmed, so the version is only known at send time. */
+    private async withCurrentVersion({ mutation }: Intent): Promise<Mutation> {
+        if (mutation.type !== 'UPDATE_TAB') return mutation;
+        const version = (await storageService.getLocalState())?.serverState.tabs[mutation.entityId]?.version;
+        return { ...mutation, version: version ?? mutation.version };
+    }
+
+    /** Move a change from the queue into the known server state. */
+    private async confirm(intent: Intent, newVersion?: number): Promise<void> {
+        const state = await storageService.getLocalState();
+        if (!state) return;
+        this.applyMutationToState(state.serverState, intent.mutation);
+        const tab = state.serverState.tabs[intent.mutation.entityId];
+        if (tab && newVersion != null) tab.version = newVersion;
+        await storageService.saveLocalState({ ...state, pendingIntents: state.pendingIntents.filter((i) => i.id !== intent.id) }, { priority: true });
+    }
+
+    private async handleFailure(intent: Intent, err: unknown): Promise<Outcome> {
+        const status = err instanceof ApiError ? err.status : 0;
+        telemetry.track(status === 409 ? 'sync_conflict' : 'sync_failure', { intentId: intent.id, type: intent.mutation.type });
+        console.warn(`[SYNC] ${intent.mutation.type} not accepted:`, err);
+
+        const state = await storageService.getLocalState();
+        if (!state) return 'retry-later';
+
+        let outcome: Outcome;
+        let retries = intent.retries;
+        const serverVersion = err instanceof ApiError ? err.body.conflict?.version : undefined;
+        if (status === 409 && serverVersion != null && retries < CONFIG.SYNC.MAX_RETRIES) {
+            // Someone else changed the tab. What the browser shows now is the newest, so apply ours on top.
+            const tab = state.serverState.tabs[intent.mutation.entityId];
+            if (tab) tab.version = serverVersion;
+            else intent.mutation.version = serverVersion;
+            retries++;
+            outcome = 'retry-now';
+        } else if (status === 0 || status === 401 || status === 429 || status >= 500) {
+            // Offline, signed out, rate limited or server down: nothing wrong with the change, so keep it
+            outcome = 'retry-later';
+        } else {
+            outcome = 'drop'; // e.g. the tab or group no longer exists
         }
+
+        if (outcome === 'drop') {
+            console.warn(`[SYNC] Dropping ${intent.mutation.type} for ${intent.mutation.entityId}`);
+            if (intent.mutation.type === 'ADD_TAB') await tabSession.unlinkSaved(intent.mutation.entityId);
+        }
+        await storageService.saveLocalState({
+            ...state,
+            pendingIntents: state.pendingIntents
+                .filter((i) => outcome !== 'drop' || i.id !== intent.id)
+                .map((i) => (i.id === intent.id ? { ...i, retries, mutation: { ...i.mutation, version: intent.mutation.version } } : i)),
+        }, { priority: true });
+
+        if (outcome === 'retry-later' && status !== 401) this.schedulePush(CONFIG.SYNC.RETRY_DELAY_MS);
+        return outcome;
     }
 
     async handleLocalMutation(mutation: Mutation): Promise<void> {
-        console.log('[SYNC] Handling local mutation:', mutation.type, '(queued for next batch sync)');
-
-        // 1. Add to Queue (Persists to storage locally)
         await intentQueue.add(mutation);
-
-        // 2. NO IMMEDIATE SYNC - will be synced in next periodic batch (every 5s)
-        // This dramatically reduces DB load!
-
-        // 3. FIX #10: Schedule debounced broadcast (reduces overhead)
+        this.schedulePush(CONFIG.SYNC.DEBOUNCE_MS);
         this.scheduleBroadcast();
     }
 
@@ -282,117 +253,46 @@ export class SyncManager {
     }
 
     /**
-     * Force immediate sync (use sparingly - only for critical operations like group changes)
+     * Replace the local copy with everything on the server. A full copy rather than changes since last time,
+     * because that is the only way to notice deletions. Returns false if the server could not be reached.
      */
-    async forceSyncNow(): Promise<void> {
-        console.log('[SYNC] Force sync requested (critical operation)');
-        await this.processQueue();
-    }
+    async pull(): Promise<boolean> {
+        return this.oneAtATime(async () => {
+            const response = await ApiClient.pullAll();
+            if (!response) return false;
 
-    private async syncIntent(intent: Intent): Promise<{ entityId: string; newVersion?: number } | null> {
-        console.log('Syncing intent to backend:', intent.mutation.type);
-
-        try {
-            const result = await ApiClient.syncMutations([intent.mutation]);
-            console.log('Sync success:', result);
-            return result.results?.[0] ?? null;
-        } catch (error) {
-            console.error('Network error during sync:', error);
-            throw error;
-        }
-    }
-
-    /**
-     * Update local-only fields (like chromeTabId) without creating mutations.
-     * These fields are not synced to the backend - they're runtime-only.
-     * 
-     * CRITICAL: This immediately flushes to storage to prevent stale reads!
-     */
-    async updateLocalTabField(tabId: string, field: 'chromeTabId', value: number): Promise<void> {
-        const local = await storageService.getLocalState();
-        if (!local || !local.serverState.tabs[tabId]) {
-            console.warn(`Cannot update local field - tab ${tabId} not found`);
-            return;
-        }
-
-        // Update in local state directly (no mutation, no sync)
-        local.serverState.tabs[tabId][field] = value;
-        await storageService.saveLocalState(local);
-        
-        // CRITICAL: Flush immediately to prevent stale reads causing duplicate tabs!
-        await storageService.flush();
-        
-        console.log(`[LOCAL_UPDATE] Updated ${field} for tab ${tabId} to ${value} (flushed immediately)`);
-    }
-
-    // FIX #6-7: Pull changes from server for multi-device sync
-    private async pullChangesFromServer(): Promise<void> {
-        try {
+            // Read after the request: changes may have been queued while it ran
             const local = await storageService.getLocalState();
-            if (!local) return;
+            if (!local) return false;
 
-            const since = local.lastSyncTimestamp || 0;
-            console.log(`[SYNC] Pulling server changes since ${new Date(since).toISOString()}`);
-
-            const response = await ApiClient.pullDelta(since);
-            if (!response) {
-                console.log('[SYNC] No server changes to pull');
-                return;
+            const time = (value: string | null) => (value ? new Date(value).getTime() : Date.now());
+            const serverState: DomainState = { workspaces: {}, groups: {}, tabs: {} };
+            for (const ws of response.changes.workspaces) {
+                serverState.workspaces[ws.id] = { id: ws.id, title: ws.title, order: ws.order_index, createdAt: time(ws.updated_at) };
             }
-
-            // Merge server changes into local state
-            const newState = { ...local };
-            
-            // Merge workspaces
-            response.changes.workspaces.forEach((ws: any) => {
-                // workspaces/groups/tabs don't have created_at in schema; use updated_at as fallback
-                const ts = ws.updated_at ? new Date(ws.updated_at).getTime() : Date.now();
-                newState.serverState.workspaces[ws.id] = {
-                    id: ws.id,
-                    title: ws.title,
-                    order: ws.order_index,
-                    createdAt: ts,
-                    icon: ws.icon || undefined,
-                };
-            });
-
-            // Merge groups
-            response.changes.groups.forEach((group: any) => {
-                const ts = group.updated_at ? new Date(group.updated_at).getTime() : Date.now();
-                newState.serverState.groups[group.id] = {
+            for (const group of response.changes.groups) {
+                serverState.groups[group.id] = {
                     id: group.id,
                     workspaceId: group.workspace_id,
                     title: group.title,
                     order: group.order_index,
-                    createdAt: ts,
-                    color: group.color || undefined,
+                    createdAt: time(group.updated_at),
                 };
-            });
-
-            // Merge tabs (set chromeTabId to 0 - will be assigned when reopened)
-            response.changes.tabs.forEach((tab: any) => {
-                const ts = tab.updated_at ? new Date(tab.updated_at).getTime() : Date.now();
-                // Preserve existing chromeTabId if the tab is already open locally
-                const existing = newState.serverState.tabs[tab.id];
-                newState.serverState.tabs[tab.id] = {
+            }
+            for (const tab of response.changes.tabs) {
+                serverState.tabs[tab.id] = {
                     id: tab.id,
-                    chromeTabId: existing?.chromeTabId ?? 0,
                     title: tab.title,
                     url: tab.url,
                     favIconUrl: tab.favicon || undefined,
                     groupId: tab.group_id,
-                    createdAt: ts,
+                    order: tab.order_index ?? 0,
+                    createdAt: time(tab.updated_at),
                     version: tab.version ?? 1,
                 };
-            });
-
-            newState.lastSyncTimestamp = response.timestamp;
-            await storageService.saveLocalState(newState);
-            
-            console.log(`[SYNC] ✅ Pulled ${response.changes.tabs.length} tabs, ${response.changes.groups.length} groups, ${response.changes.workspaces.length} workspaces`);
-        } catch (error) {
-            console.error('[SYNC] Pull from server failed:', error);
-            // Don't throw - continue with local state
-        }
+            }
+            await storageService.saveLocalState({ ...local, serverState, lastSyncTimestamp: response.timestamp }, { priority: true });
+            return true;
+        });
     }
 }

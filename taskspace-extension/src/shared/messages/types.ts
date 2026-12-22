@@ -19,6 +19,12 @@ export const MessageType = {
     CLOSE_TABS_BY_ENTITY: 'CLOSE_TABS_BY_ENTITY',
     SUSPEND_TABS: 'SUSPEND_TABS',
     CLOSE_DUPLICATE_TABS: 'CLOSE_DUPLICATE_TABS',
+    /** A group was deleted on the website: close the tabs it had open */
+    CLOSE_GROUP_TABS: 'CLOSE_GROUP_TABS',
+    /** The website changed saved tabs through the API: reload them */
+    REFRESH: 'REFRESH',
+    /** The website signed in or out */
+    SET_AUTH_TOKEN: 'SET_AUTH_TOKEN',
 } as const;
 export type MessageType = typeof MessageType[keyof typeof MessageType];
 
@@ -49,6 +55,8 @@ export interface OpenOrFocusTabMessage extends BaseMessage {
     type: typeof MessageType.OPEN_OR_FOCUS_TAB;
     payload: {
         url: string;
+        /** Saved tab this address belongs to */
+        entityId?: EntityId;
     };
 }
 
@@ -102,7 +110,24 @@ export interface CloseDuplicateTabsMessage extends BaseMessage {
     payload: { urls: string[] };
 }
 
+export interface CloseGroupTabsMessage extends BaseMessage {
+    type: typeof MessageType.CLOSE_GROUP_TABS;
+    payload: { groupId: EntityId };
+}
+
+export interface RefreshMessage extends BaseMessage {
+    type: typeof MessageType.REFRESH;
+}
+
+export interface SetAuthTokenMessage extends BaseMessage {
+    type: typeof MessageType.SET_AUTH_TOKEN;
+    payload: { token?: string; user?: { id?: string } };
+}
+
 export type ExtensionMessage =
+    | CloseGroupTabsMessage
+    | RefreshMessage
+    | SetAuthTokenMessage
     | GetInitialStateMessage
     | FocusGroupMessage
     | SetActiveGroupMessage

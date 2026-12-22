@@ -1,180 +1,99 @@
 import { type ExtensionMessage, MessageType } from '../shared/messages/types';
+import { isTaskSpaceUrl } from '../shared/utils/taskspaceUrl';
 import { tabControl } from './tabControl';
 import { SyncManager } from './sync/syncManager';
 import { MigrationManager } from './migrations';
 import { tabTracker } from './tabTracker';
+import { tabSession } from './tabSession';
 import { ApiClient } from './api/client';
+import { setAuth } from './auth';
 import { CONFIG } from '../shared/constants';
 
-// Register tab tracker as soon as the service worker runs (including when it wakes from dormancy)
+// Register listeners as soon as the service worker runs (including when it wakes from dormancy)
 tabTracker.init();
+SyncManager.getInstance().start();
 
 chrome.runtime.onInstalled.addListener(async (details: chrome.runtime.InstalledDetails) => {
     console.log('Taskspace installed/updated.');
-
-    // Run Migrations
     await MigrationManager.run(details.reason as string, details.previousVersion);
-
     await SyncManager.getInstance().init();
-    tabTracker.init();
 });
 
-// On browser startup: ensure the pinned Taskspace tab is opened/focused, then open tabs from the last active group
+/** Bring the pinned TaskSpace tab to the front, opening it if needed. Returns its window. */
+async function showTaskSpace(): Promise<number | undefined> {
+    const existing = (await chrome.tabs.query({})).find((tab) => isTaskSpaceUrl(tab.url || tab.pendingUrl));
+    if (existing?.id != null) {
+        await chrome.tabs.update(existing.id, { active: true, pinned: true });
+        await chrome.windows.update(existing.windowId, { focused: true });
+        return existing.windowId;
+    }
+    const created = await chrome.tabs.create({ url: CONFIG.WEBSITE_LOGIN_URL, pinned: true, index: 0, active: true });
+    return created.windowId;
+}
+
+// On browser startup: show TaskSpace and bring back the last active group's tabs
 chrome.runtime.onStartup.addListener(async () => {
-    await SyncManager.getInstance().init();
-    tabTracker.init();
-
-    const websiteUrl = CONFIG.WEBSITE_LOGIN_URL;
-
-    // 1. Focus or create the pinned Taskspace tab
-    const allTabs = await chrome.tabs.query({});
-    const existingTab = allTabs.find(tab => tab.url?.startsWith(websiteUrl) || tab.url?.startsWith(CONFIG.WEBSITE_APP_URL));
-
-    if (existingTab && existingTab.id && existingTab.windowId) {
-        await chrome.tabs.update(existingTab.id, { active: true, pinned: true });
-        await chrome.windows.update(existingTab.windowId, { focused: true });
-        console.log('Focused existing TaskSpace tab on startup');
-    } else {
-        await chrome.tabs.create({
-            url: websiteUrl,
-            pinned: true,
-            index: 0,
-            active: true
-        });
-        console.log('Created pinned TaskSpace tab on startup');
-    }
-
-    // 2. Fetch last active workspace/group and open that group's tabs
     try {
-        const activeContext = await ApiClient.getActiveContext();
-        if (!activeContext?.workspaceId || !activeContext?.groupId) return;
-
-        const tree = await ApiClient.getWorkspaceTree(activeContext.workspaceId);
-        if (!tree) return;
-
-        const group = tree.groups.find(g => g.id === activeContext.groupId);
-        if (!group?.tabs?.length) return;
-
-        const urls = group.tabs
-            .sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0))
-            .map(t => t.url)
-            .filter((url): url is string => !!url && url !== '#');
-
-        if (urls.length === 0) return;
-
-        // Set activeGroupId so any new tab the user opens goes to this group
-        const { tabTrackerState } = await import('./tabTrackerState');
-        tabTrackerState.setActiveGroupId(activeContext.groupId);
-
-        // Start reopening phase BEFORE creating tabs so handleTabCreated does not
-        // treat these as new user tabs and emit duplicate ADD_TAB mutations
-        tabTracker.startReopeningPhase();
-        try {
-            for (let i = 0; i < urls.length; i++) {
-                await chrome.tabs.create({
-                    url: urls[i],
-                    active: false,
-                    index: 1 + i,
-                });
-            }
-            console.log(`Opened ${urls.length} tab(s) from group "${group.title}" on startup`);
-        } finally {
-            tabTracker.endReopeningPhase();
-        }
+        const windowId = await showTaskSpace();
+        const context = await ApiClient.getActiveContext();
+        if (!context?.groupId) return;
+        await tabControl.focusGroup({ groupId: context.groupId, windowId });
     } catch (e) {
-        console.warn('Could not open group tabs on startup:', e);
+        console.warn('Could not restore the last group on startup:', e);
     }
 });
 
-// Handle new window creation - disabled for web-based architecture
-// Users will manually open the website when needed
-/*
-chrome.windows.onCreated.addListener(async (window) => {
-    // Only handle normal browser windows
-    if (window.type !== 'normal') return;
-
-    // Check if Taskspace tab already exists in any window
-    const existingTab = await findTaskspaceTab();
-
-    if (!existingTab && window.id) {
-        // Create new pinned Taskspace tab
-        await createTaskspaceTab(window.id);
-        console.log('Taskspace tab created for new window');
-    }
-});
-*/
-
-// Handle extension icon click - open website
-chrome.action.onClicked.addListener(async () => {
-    const websiteUrl = CONFIG.WEBSITE_LOGIN_URL;
-
-    // Check if TaskSpace website is already open
-    const tabs = await chrome.tabs.query({});
-    const existingTab = tabs.find(tab => tab.url?.startsWith(websiteUrl));
-
-    if (existingTab && existingTab.id && existingTab.windowId) {
-        // Focus existing website tab
-        await chrome.tabs.update(existingTab.id, { active: true, pinned: true });
-        await chrome.windows.update(existingTab.windowId, { focused: true });
-        console.log('Focused existing TaskSpace website tab');
-    } else {
-        // Open website in new pinned tab at index 0
-        await chrome.tabs.create({
-            url: websiteUrl,
-            pinned: true,
-            index: 0
-        });
-        console.log('Opened TaskSpace website');
-    }
+chrome.action.onClicked.addListener(() => {
+    showTaskSpace().catch((e) => console.warn('Could not open TaskSpace:', e));
 });
 
 // Message Listener
-chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendResponse) => {
     (async () => {
         try {
             switch (message.type) {
                 case MessageType.GET_INITIAL_STATE:
                     // Return derived state (Optimistic)
-                    const state = await SyncManager.getInstance().getDerivedState();
-                    sendResponse(state);
+                    sendResponse(await SyncManager.getInstance().getDerivedState());
                     break;
-                case MessageType.FOCUS_GROUP:
-                    // Explicit focus: close other groups' tabs and reopen this group's tabs
-                    if (message.payload && message.payload.groupId) {
-                        await tabControl.focusGroup(message.payload.groupId);
-                        sendResponse({ success: true });
+                case MessageType.FOCUS_GROUP: {
+                    // Explicit focus: put other groups' tabs away and reopen this group's tabs
+                    const groupId = message.payload?.groupId;
+                    if (!groupId) {
+                        sendResponse({ success: false });
+                        break;
                     }
-                    break;
-                case MessageType.SET_ACTIVE_GROUP: {
-                    // Lightweight: only update activeGroupId for tab assignment — no tab close/reopen
-                    const { tabTrackerState } = await import('./tabTrackerState');
-                    const groupId = message.payload?.groupId ?? null;
-                    tabTrackerState.setActiveGroupId(groupId);
-                    console.log('[BG] SET_ACTIVE_GROUP:', groupId);
-                    sendResponse({ success: true });
+                    sendResponse(await tabControl.focusGroup({ groupId, windowId: sender.tab?.windowId }));
                     break;
                 }
+                case MessageType.SET_ACTIVE_GROUP:
+                    // Lightweight: only changes where new tabs are saved, no tab close/reopen
+                    await tabControl.setActiveGroup(message.payload?.groupId ?? null);
+                    sendResponse({ success: true });
+                    break;
+                case MessageType.SET_AUTH_TOKEN:
+                    await setAuth(message.payload?.token, message.payload?.user);
+                    sendResponse({ success: true });
+                    break;
                 case MessageType.OPEN_OR_FOCUS_TAB:
-                    if (message.payload && message.payload.url) {
-                        const url = message.payload.url as string;
-                        const existing = await chrome.tabs.query({ url });
-                        if (existing.length > 0 && existing[0].id != null && existing[0].windowId != null) {
-                            await chrome.tabs.update(existing[0].id, { active: true });
-                            await chrome.windows.update(existing[0].windowId, { focused: true });
-                        } else {
-                            await chrome.tabs.create({ url });
-                        }
-                        sendResponse({ success: true });
-                    }
+                    await tabControl.openOrFocus(message.payload.url, message.payload.entityId, sender.tab?.windowId);
+                    sendResponse({ success: true });
+                    break;
+                case MessageType.CLOSE_GROUP_TABS:
+                    await tabControl.closeGroupTabs(message.payload.groupId);
+                    sendResponse({ success: true });
+                    break;
+                case MessageType.REFRESH:
+                    await tabControl.refresh();
+                    sendResponse({ success: true });
                     break;
                 case MessageType.UI_INTENT:
-                    if (message.payload) {
-                        await SyncManager.getInstance().handleLocalMutation(message.payload);
-                        sendResponse({ success: true });
-                    }
+                    await SyncManager.getInstance().handleLocalMutation(message.payload);
+                    sendResponse({ success: true });
                     break;
                 case MessageType.GET_OPEN_TABS: {
                     const tabs = await chrome.tabs.query({});
+                    const { tabs: links } = await tabSession.read();
                     sendResponse({
                         tabs: tabs.map((t) => ({
                             id: t.id,
@@ -182,6 +101,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendRe
                             url: t.url,
                             favIconUrl: t.favIconUrl,
                             windowId: t.windowId,
+                            entityId: t.id != null ? links[t.id] : undefined,
                         })),
                     });
                     break;
@@ -224,23 +144,10 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendRe
                     break;
                 }
                 case MessageType.CLOSE_TABS_BY_ENTITY: {
-                    // Look up Chrome tab ids from the entity→chromeTabId mapping the extension owns,
-                    // since the website only knows entityIds reliably (URL-based matching is fragile).
+                    // The website only knows saved tab ids; matching by address is fragile because addresses change
                     const entityIds = (message.payload?.entityIds as string[])?.filter((id): id is string => typeof id === 'string') ?? [];
-                    const stored = await chrome.storage.local.get('taskspace_chromeTabId_to_tabId');
-                    const map = (stored['taskspace_chromeTabId_to_tabId'] ?? {}) as Record<string, string>;
-                    const wantedSet = new Set(entityIds);
-                    const chromeTabIds: number[] = [];
-                    for (const [chromeIdStr, entityId] of Object.entries(map)) {
-                        if (wantedSet.has(entityId)) {
-                            const n = parseInt(chromeIdStr, 10);
-                            if (Number.isFinite(n)) chromeTabIds.push(n);
-                        }
-                    }
-                    if (chromeTabIds.length > 0) {
-                        await chrome.tabs.remove(chromeTabIds).catch((err) => console.warn('[BG] CLOSE_TABS_BY_ENTITY remove failed:', err));
-                    }
-                    sendResponse({ success: true, closed: chromeTabIds.length });
+                    await tabControl.closeSavedTabs(entityIds);
+                    sendResponse({ success: true });
                     break;
                 }
                 case MessageType.SUSPEND_TABS: {
@@ -289,8 +196,7 @@ chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => 
                     sendResponse({ success: true, message: 'Extension is installed' });
                     break;
                 case 'GET_TABS':
-                    const tabs = await chrome.tabs.query({ currentWindow: true });
-                    sendResponse({ success: true, tabs });
+                    sendResponse({ success: true, tabs: await chrome.tabs.query({ currentWindow: true }) });
                     break;
                 case 'CLOSE_TAB':
                     if (message.tabId) {
@@ -301,8 +207,7 @@ chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => 
                     }
                     break;
                 case 'GET_INITIAL_STATE':
-                    const state = await SyncManager.getInstance().getDerivedState();
-                    sendResponse({ success: true, state });
+                    sendResponse({ success: true, state: await SyncManager.getInstance().getDerivedState() });
                     break;
                 default:
                     sendResponse({ success: false, error: 'Unknown message type' });
