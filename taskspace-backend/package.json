@@ -12,8 +12,9 @@
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
-    "db:create-tables": "ts-node migrate.ts",
-    "db:run-migrate": "ts-node run-migrate.ts"
+    "db:create": "ts-node scripts/create-database.ts",
+    "db:create-tables": "ts-node scripts/create-tables.ts",
+    "db:run-migrate": "ts-node scripts/run-migrations.ts"
   },
   "keywords": [],
   "author": "",

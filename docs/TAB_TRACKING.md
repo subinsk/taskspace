@@ -28,6 +28,11 @@ website ──postMessage──> content script ──> service worker ──> c
 - **Reconnect before saving.** A tab that matches a saved entry which is not open is linked to it, not saved again.
 - **Syncing fetches everything** rather than only what changed, because deletions leave no trace to fetch.
 
+## Several computers
+
+Both computers record to the same group. A change made on one is shown in the app on the other within about 10 seconds.
+Its browser tabs change the next time you switch to that group, so tabs never open or close while you are working.
+
 ## When the server does not accept a change
 
 | Answer | What the extension does |

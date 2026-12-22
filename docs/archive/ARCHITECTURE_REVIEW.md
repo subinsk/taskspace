@@ -13,8 +13,8 @@ This document is the **single source of truth** for architectural issues identif
 | Document | Purpose |
 |----------|---------|
 | **[TESTING_GUIDE.md](./TESTING_GUIDE.md)** | Validation tests for each fix, regression and performance tests |
-| **[docs/FLOW_AUDIT_INDEX.md](./docs/FLOW_AUDIT_INDEX.md)** | Flow-wise audit (auth → extension → workspaces → tabs → sync) for Principal Engineer / CTO |
-| **[docs/BEST_PRACTICES_AUDIT_INDEX.md](./docs/BEST_PRACTICES_AUDIT_INDEX.md)** | Best-practices audit by package and cross-cutting concerns |
+| **[docs/FLOW_AUDIT_INDEX.md](./FLOW_AUDIT_INDEX.md)** | Flow-wise audit (auth → extension → workspaces → tabs → sync) for Principal Engineer / CTO |
+| **[docs/BEST_PRACTICES_AUDIT_INDEX.md](./BEST_PRACTICES_AUDIT_INDEX.md)** | Best-practices audit by package and cross-cutting concerns |
 
 ---
 
@@ -111,7 +111,7 @@ const derived = structuredClone(local.serverState);
 ---
 
 ### 3. **Intent Queue Can Grow Unbounded**
-**Status:** ✅ FIXED — MAX_RETRIES=3, MAX_QUEUE_AGE=24h, MAX_QUEUE_SIZE=1000, cleanup on add. See [FIXES_APPLIED.md §5](./FIXES_APPLIED.md).  
+**Status:** ✅ FIXED — MAX_RETRIES=3, MAX_QUEUE_AGE=24h, MAX_QUEUE_SIZE=1000, cleanup on add. See FIXES_APPLIED.md §5.  
 **Location:** `intentQueue.ts` - no cleanup mechanism  
 **Severity:** MEDIUM - Memory leak
 
@@ -154,7 +154,7 @@ if (current && current.version !== mutation.version) {
 ---
 
 ### 5. **Group Switch Race: Tab Reopening vs Tab Creation**
-**Status:** ✅ FIXED — `startReopeningPhase()` called before loop, `endReopeningPhase()` in `finally`. See [tabControl.ts](taskspace-extension/src/background/tabControl.ts) lines 185-230.  
+**Status:** ✅ FIXED — `startReopeningPhase()` called before loop, `endReopeningPhase()` in `finally`. See [tabControl.ts](../../taskspace-extension/src/background/tabControl.ts) lines 185-230.  
 **Location:** `tabControl.ts` lines 188-220  
 **Severity:** HIGH - Can create duplicate tabs
 
@@ -433,7 +433,7 @@ const tabsByGroup = useMemo(() =>
 ---
 
 ### 15. **Excessive State Broadcasts**
-**Status:** ✅ FIXED — 100ms debounce; `scheduleBroadcast()` used. See [FIXES_APPLIED.md §10](./FIXES_APPLIED.md).  
+**Status:** ✅ FIXED — 100ms debounce; `scheduleBroadcast()` used. See FIXES_APPLIED.md §10.  
 **Location:** `syncManager.ts` line 177-186
 
 ```typescript

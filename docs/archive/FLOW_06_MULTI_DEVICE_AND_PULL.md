@@ -1,6 +1,6 @@
 # Flow 6: Multi-Device Sync (Pull Delta & Push Mutations)
 
-> **Outdated in part.** The extension's tab tracking and sync were rewritten in December 2026. See [TAB_TRACKING.md](TAB_TRACKING.md) for how they work now.
+> **Outdated in part.** The extension's tab tracking and sync were rewritten in December 2026. See [TAB_TRACKING.md](../TAB_TRACKING.md) for how they work now.
 
 **Audit scope:** Extension pulls server changes (pullDelta) and pushes local mutations (sync/mutate); adaptive polling and intent queue.  
 **Principal Engineer / CTO audit checklist.**

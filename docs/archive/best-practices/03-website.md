@@ -52,7 +52,7 @@
 
 | Practice | Status | Notes |
 |----------|--------|-------|
-| Design system | ✅ | Refer to root `DESIGN_SYSTEM.md` for colors/tokens |
+| Design system | ✅ | Refer to `docs/DESIGN_SYSTEM.md` for colors/tokens |
 | Button component | ✅ | `components/ui/Button.tsx` |
 | Workspace/group modals | ✅ | CreateWorkspaceModal, CreateGroupModal, NestedGroupSidebar |
 | Modals a11y | ✅ | role="dialog", aria-modal="true", aria-labelledby, close button aria-label |

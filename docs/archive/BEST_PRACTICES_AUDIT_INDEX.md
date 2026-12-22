@@ -24,7 +24,7 @@
 - **Backend:** Helmet, CORS (config.corsOrigin), rate limit, JWT auth, health check, sanitization, version conflicts, X-Client for mutate, **config module**, **request ID**, **sanitize unit tests**.
 - **Extension:** Write queue, structuredClone, intent queue limits, errorLogger, telemetry, session token, fetchWithRetry.
 - **Website:** Middleware auth, cookie-based, redirects, **X-Client header**, **Secure cookie when HTTPS**.
-- **Cross-cutting:** See [ARCHITECTURE_REVIEW.md](../ARCHITECTURE_REVIEW.md) for 27 issues and resolution status.
+- **Cross-cutting:** See [ARCHITECTURE_REVIEW.md](./ARCHITECTURE_REVIEW.md) for 27 issues and resolution status.
 
 ---
 
@@ -47,8 +47,8 @@
 
 ## Related Docs
 
-- [ARCHITECTURE_REVIEW.md](../ARCHITECTURE_REVIEW.md) — Issue-by-issue technical review (all items addressed)
-- [TESTING_GUIDE.md](../TESTING_GUIDE.md) — Validation and regression tests
+- [ARCHITECTURE_REVIEW.md](./ARCHITECTURE_REVIEW.md) — Issue-by-issue technical review (all items addressed)
+- [TESTING_GUIDE.md](./TESTING_GUIDE.md) — Validation and regression tests
 - [docs/FLOW_AUDIT_INDEX.md](./FLOW_AUDIT_INDEX.md) — Flow-wise audit (auth → sync)
 
 ---
