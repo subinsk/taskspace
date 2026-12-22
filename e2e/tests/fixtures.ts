@@ -24,12 +24,12 @@ export class Rig {
 
     constructor(readonly profile: string, readonly site: string, private readonly headless: boolean) {}
 
-    async launch() {
+    async launch(extraArgs: string[] = []) {
         this.ctx = await chromium.launchPersistentContext(this.profile, {
             channel: 'chromium',
             headless: this.headless,
             viewport: { width: 1280, height: 800 },
-            args: [`--disable-extensions-except=${EXT_DIR}`, `--load-extension=${EXT_DIR}`],
+            args: [`--disable-extensions-except=${EXT_DIR}`, `--load-extension=${EXT_DIR}`, ...extraArgs],
         });
         await this.worker();
     }

@@ -91,14 +91,14 @@ export const authController = {
     googleCallback(req: Request, res: Response, next: NextFunction) {
         const websiteUrl = config.websiteUrl;
         const loginUrl = `${websiteUrl}/login`;
-        passport.authenticate('google', { session: false }, (err: any, user: any) => {
+        passport.authenticate('google', { session: false }, (err: any, user: any, info?: { message?: string }) => {
             if (err) {
                 console.error('Google auth error:', err);
                 return res.redirect(loginUrl + '?error=' + encodeURIComponent('Authentication failed'));
             }
 
             if (!user) {
-                return res.redirect(loginUrl + '?error=' + encodeURIComponent('No user found'));
+                return res.redirect(loginUrl + '?error=' + encodeURIComponent(info?.message ?? 'No user found'));
             }
 
             try {
