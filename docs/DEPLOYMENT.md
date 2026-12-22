@@ -160,7 +160,7 @@ buttons with its own page.
 1. Visit your Vercel website
 2. Test user registration/login
 3. Verify database connections
-4. Do the manual checks in [docs/TEST_PLAN.md](docs/TEST_PLAN.md)
+4. Do the manual checks in [TEST_PLAN.md](TEST_PLAN.md)
 
 ### Monitor Services
 - **Vercel**: [vercel.com/dashboard](https://vercel.com/dashboard) - Check deployment logs

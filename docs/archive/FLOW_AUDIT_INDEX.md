@@ -76,8 +76,8 @@
 
 ## Related Docs
 
-- [ARCHITECTURE_REVIEW.md](../ARCHITECTURE_REVIEW.md) — Issue-by-issue technical review
-- [TESTING_GUIDE.md](../TESTING_GUIDE.md) — Validation tests
+- [ARCHITECTURE_REVIEW.md](./ARCHITECTURE_REVIEW.md) — Issue-by-issue technical review
+- [TESTING_GUIDE.md](./TESTING_GUIDE.md) — Validation tests
 - [BEST_PRACTICES_AUDIT_INDEX.md](./BEST_PRACTICES_AUDIT_INDEX.md) — Best-practices audit
 
 ---

@@ -21,7 +21,8 @@ COPY --from=builder /app/package*.json ./
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/node_modules ./node_modules
 # For `npm run db:create-tables`
-COPY tsconfig.json migrate.ts ./
+COPY tsconfig.json ./
+COPY scripts ./scripts
 COPY src ./src
 
 EXPOSE 3001

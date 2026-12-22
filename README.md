@@ -9,6 +9,8 @@ tabs in your browser.
 | `taskspace-extension` | Chrome extension that records, opens and closes tabs |
 | `taskspace-backend` | API (Express + Postgres) |
 | `e2e` | Tests in a real browser |
+| `docs` | Guides, see [docs/README.md](docs/README.md) |
+| `assets` | Logo and brand colours |
 
 ## Run it locally
 
@@ -19,12 +21,13 @@ git clone --recurse-submodules https://github.com/subinsk/taskspace.git
 # already cloned? run: git submodule update --init
 ```
 
-**1. API, on port 3001.** Create an empty database called `taskspace`, then:
+**1. API, on port 3001.** With PostgreSQL running:
 
 ```bash
 cd taskspace-backend
 npm install
 # create .env, see below
+npm run db:create          # the database; skip if yours exists already
 npm run db:create-tables
 npm run dev
 ```
@@ -66,7 +69,7 @@ See [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
 
 ## Going live
 
-See [DEPLOYMENT.md](DEPLOYMENT.md). For how recording and syncing work, see
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). For how recording and syncing work, see
 [docs/TAB_TRACKING.md](docs/TAB_TRACKING.md).
 
 ## Troubleshooting

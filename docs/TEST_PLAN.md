@@ -71,6 +71,11 @@ tabs the API says are saved.
 | PERSIST-3 | Restarting the browser restores the last group (the startup event is simulated, see M-1) |
 | PERSIST-4 | With "Continue where you left off", the tabs Chrome reopens itself are not duplicated (startup event simulated) |
 
+### Several computers
+| ID | Check |
+|---|---|
+| DEVICE-1 | A second computer gets the same tabs, and changes travel both ways without duplicates |
+
 ### Managing from the app
 | ID | Check |
 |---|---|
@@ -110,12 +115,11 @@ These are too slow or too hard to trigger in a real browser.
 |---|---|---|
 | M-1 | Load the packaged extension in normal Chrome, open 3 tabs in a group, quit Chrome, start it again | The group's 3 tabs are open, once each. Repeat with "Continue where you left off" switched on |
 | M-2 | Sign in with Google on the live site | You land in the app and new tabs are saved. An email that already has a password is refused, with a message |
-| M-3 | Install a production build (see [DEPLOYMENT.md](../DEPLOYMENT.md)), then browse in a group on the live site | Tabs appear in the app |
-| M-4 | Sign in on two computers and add a tab on one | It appears on the other within a minute, or when you switch to that group |
-| M-5 | Type into a form on a page that asks "Leave site?", then switch group and choose to stay | The page stays open, and is still saved in its original group |
+| M-3 | Install a production build (see [DEPLOYMENT.md](DEPLOYMENT.md)), then browse in a group on the live site | Tabs appear in the app |
+| M-4 | Type into a form on a page that asks "Leave site?", then switch group and choose to stay | The page stays open, and is still saved in its original group |
 
 ## Release checklist
 
 - [ ] All three automated layers pass
 - [ ] `npm audit --omit=dev` is clean in all three apps
-- [ ] Manual checks M-1 to M-5 are done on the build that will be shipped
+- [ ] Manual checks M-1 to M-4 are done on the build that will be shipped
