@@ -8,6 +8,7 @@ import { inArray } from 'drizzle-orm';
 import app from '../../src/app';
 import { db } from '../../src/data/drizzle';
 import { users } from '../../src/data/schema';
+import { googleAccount } from '../../src/config/passport';
 
 const created: string[] = [];
 
@@ -50,6 +51,20 @@ describe('accounts', () => {
         await request(app).post('/api/v1/auth/login').send({ email, password: 'Passw0rd!x' }).expect(200);
         await request(app).post('/api/v1/auth/login').send({ email, password: 'nope' }).expect(401);
         await request(app).post('/api/v1/auth/register').send({ email, password: 'Passw0rd!x' }).expect(400);
+    });
+
+    it('does not join a Google sign-in to a password account, whose email was never verified', async () => {
+        const { email } = await signUp();
+        expect(await googleAccount({ id: randomUUID(), displayName: 'Owner', emails: [{ value: email, verified: true }] }))
+            .toEqual({ refused: expect.any(String) });
+    });
+
+    it('gives a returning Google user the same account', async () => {
+        const profile = { id: randomUUID(), displayName: 'G', emails: [{ value: `g-${randomUUID()}@test.local`, verified: true }] };
+        const [first, second] = [await googleAccount(profile), await googleAccount(profile)];
+        if (!('user' in first)) throw new Error('refused');
+        created.push(first.user.id);
+        expect(second).toEqual(first);
     });
 
     it('gives simultaneous requests the same Unsaved space', async () => {

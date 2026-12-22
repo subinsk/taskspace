@@ -49,3 +49,10 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+      - name: Docker image starts and reaches the database
+        run: |
+          docker build -t backend .
+          docker run --rm --network host backend npm run db:create-tables
+          docker run -d --name api --network host -e WEBSITE_URL=http://localhost:3000 -e JWT_SECRET="$(openssl rand -hex 32)" backend
+          curl -sf --retry 15 --retry-delay 1 --retry-all-errors localhost:3001/health || { docker logs api; exit 1; }
