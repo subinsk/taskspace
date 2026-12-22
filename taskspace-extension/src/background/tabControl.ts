@@ -1,299 +1,191 @@
-import type { EntityId } from '../shared/models/types';
-import { SyncManager } from './sync/syncManager';
-import { MessageType } from '../shared/messages/types';
+import type { EntityId, TabItem } from '../shared/models/types';
 import { errorLogger } from '../shared/errorLogger';
-import { buildTabsByGroupIndex } from '../shared/utils/domainIndex';
 import { telemetry } from '../shared/telemetry';
-
-const TASKSPACE_ORIGINS = ['http://localhost:3000', 'https://taskspace.com'];
-
-function isTaskSpaceTabUrl(url: string | undefined): boolean {
-    if (!url) return false;
-    try {
-        const origin = new URL(url).origin;
-        return TASKSPACE_ORIGINS.some((o) => origin === o || url.startsWith(o + '/'));
-    } catch {
-        return false;
-    }
-}
+import { buildTabsByGroupIndex } from '../shared/utils/domainIndex';
+import { isTaskSpaceUrl } from '../shared/utils/taskspaceUrl';
+import { SyncManager } from './sync/syncManager';
+import { exclusive, tabSession, type FocusRequest } from './tabSession';
+import { adoptTab, removeSavedTab } from './tabTracker';
 
 /**
- * Workona-style tab control: no native browser tab groups.
- * - Close tabs from other groups completely (not just suspend).
- * - Show only the active group's tabs.
- * - Reopen tabs when switching back to a group.
+ * Workona-style tab control: the browser shows only the focused group's tabs.
+ * Switching closes the previous group's tabs (they stay saved) and reopens the next group's.
  */
 
-let focusGroupInProgress = false;
-let pendingFocusGroupId: EntityId | null = null;
-let focusGroupDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+const CLOSE_TIMEOUT_MS = 1500;
+
+let latestFocus = 0;
+
+async function pickWindow(tabs: chrome.tabs.Tab[], windowId?: number): Promise<number | undefined> {
+    if (windowId != null && tabs.some((t) => t.windowId === windowId)) return windowId;
+    return (tabs.find((t) => isTaskSpaceUrl(t.url)) ?? tabs[0])?.windowId;
+}
+
+/** Forget tabs that no longer exist, and close those whose saved entry was deleted, e.g. on another computer. */
+async function dropStaleLinks(open: Set<number | undefined>, saved: Record<EntityId, TabItem>): Promise<void> {
+    const { tabs, setAside } = await tabSession.read();
+    for (const id of [...Object.keys(tabs), ...Object.keys(setAside)].map(Number)) {
+        if (!open.has(id)) await tabSession.forget(id);
+    }
+    await putAway(Object.keys(tabs).map(Number).filter((id) => open.has(id) && !saved[tabs[id]]));
+}
+
+/** Close browser tabs without removing them from their group. */
+async function putAway(chromeTabIds: number[]): Promise<void> {
+    if (chromeTabIds.length === 0) return;
+    await tabSession.setAside(chromeTabIds);
+    const closing = chromeTabIds.map((id) => chrome.tabs.remove(id).catch((err) => errorLogger.log(err, { context: 'put_away_tab' })));
+    // A page asking "Leave site?" must not hold up every other tab operation
+    await Promise.race([Promise.all(closing), new Promise((resolve) => setTimeout(resolve, CLOSE_TIMEOUT_MS))]);
+}
+
+async function openSavedTab(tab: { id: EntityId; url: string }, windowId: number | undefined, active: boolean): Promise<number | undefined> {
+    const created = await chrome.tabs.create({ url: tab.url, windowId, active });
+    if (created.id != null) await tabSession.link(created.id, tab.id);
+    return created.id;
+}
+
+async function showTab(chromeTabId: number): Promise<void> {
+    const tab = await chrome.tabs.update(chromeTabId, { active: true });
+    if (tab?.windowId != null) await chrome.windows.update(tab.windowId, { focused: true });
+}
+
+async function switchGroup({ groupId, windowId }: FocusRequest, isLatest: () => boolean): Promise<{ success: boolean; error?: string }> {
+    const sync = SyncManager.getInstance();
+    await sync.push();
+    const pulled = await sync.pull();
+    if (!isLatest()) return { success: true };
+
+    // Without the server we can only show what we last knew; do it again once signed in
+    await tabSession.setPendingFocus(pulled ? null : { groupId, windowId });
+
+    let state = await sync.getDerivedState();
+    if (!state.groups[groupId]) {
+        return { success: false, error: 'Group not available' };
+    }
+
+    const browserTabs = await chrome.tabs.query({});
+    const targetWindow = await pickWindow(browserTabs, windowId);
+    await dropStaleLinks(new Set(browserTabs.map((t) => t.id)), state.tabs);
+
+    // Tabs we were not tracking belong to the group that was on screen; with none, this group takes them in.
+    const { focusedGroupId } = await tabSession.read();
+    const owner = focusedGroupId && state.groups[focusedGroupId] ? focusedGroupId : groupId;
+    for (const tab of browserTabs) {
+        // Leave unknown tabs in other windows alone
+        await adoptTab(tab, owner, { anyGroup: true, reconnectOnly: tab.windowId !== targetWindow });
+    }
+
+    state = await sync.getDerivedState();
+    const byId = new Map(browserTabs.map((t) => [t.id, t]));
+    const links = Object.entries((await tabSession.read()).tabs).map(([id, savedId]) => ({ chromeTabId: Number(id), savedId }));
+
+    const openByGroup = new Map<EntityId, number>();
+    const toPutAway: number[] = [];
+    for (const { chromeTabId, savedId } of links) {
+        if (state.tabs[savedId]?.groupId === groupId) openByGroup.set(savedId, chromeTabId);
+        else if (!byId.get(chromeTabId)?.pinned) toPutAway.push(chromeTabId);
+    }
+    await putAway(toPutAway);
+
+    const groupTabs = [...(buildTabsByGroupIndex(state).get(groupId) ?? [])].sort((a, b) => a.order - b.order);
+    for (const tab of groupTabs) {
+        if (openByGroup.has(tab.id) || !/^https?:/.test(tab.url)) continue;
+        try {
+            const id = await openSavedTab(tab, targetWindow, false);
+            if (id != null) openByGroup.set(tab.id, id);
+        } catch (err) {
+            errorLogger.log(err as Error, { context: 'reopen_tab', url: tab.url });
+        }
+    }
+
+    // Match the tab strip to the saved order, after TaskSpace and pinned tabs.
+    const ordered = groupTabs.map((t) => openByGroup.get(t.id)).filter((id): id is number => id != null && !byId.get(id)?.pinned);
+    if (ordered.length > 0) {
+        await chrome.tabs.move(ordered, { windowId: targetWindow, index: -1 })
+            .catch((err) => errorLogger.log(err as Error, { context: 'order_tabs' }));
+    }
+
+    await tabSession.setFocusedGroup(groupId);
+    telemetry.track('focus_group_complete', { groupId });
+    return { success: true };
+}
+
+/** Call inside exclusive(), so tabs opened before the change still go to the previous group. */
+async function setActive(groupId: EntityId | null): Promise<void> {
+    await tabSession.setActiveGroup(groupId);
+    if ((await tabSession.read()).pendingFocus?.groupId !== groupId) await tabSession.setPendingFocus(null);
+}
 
 export const tabControl = {
-    async focusGroup(groupId: EntityId): Promise<void> {
-        console.log(`[FOCUS_GROUP] ═══════════════════════════════════════`);
-        console.log(`[FOCUS_GROUP] REQUEST - groupId: ${groupId}`);
-        
-        // Debounce: if already focusing, queue the new request
-        if (focusGroupInProgress) {
-            pendingFocusGroupId = groupId;
-            console.log(`[FOCUS_GROUP] ⏸️ Already in progress, QUEUING: ${groupId}`);
-            return;
-        }
-
-        // Debounce: wait 300ms before executing to batch rapid clicks
-        if (focusGroupDebounceTimer) {
-            console.log(`[FOCUS_GROUP] ⏱️ Clearing existing debounce timer`);
-            clearTimeout(focusGroupDebounceTimer);
-        }
-
-        console.log(`[FOCUS_GROUP] ⏱️ Starting 300ms debounce...`);
-        await new Promise<void>((resolve) => {
-            focusGroupDebounceTimer = setTimeout(() => {
-                focusGroupDebounceTimer = null;
-                console.log(`[FOCUS_GROUP] ✅ Debounce completed`);
-                resolve();
-            }, 300);
-        });
-
-        // Check if a newer request came in during debounce
-        if (pendingFocusGroupId && pendingFocusGroupId !== groupId) {
-            const nextGroupId = pendingFocusGroupId;
-            pendingFocusGroupId = null;
-            console.log(`[FOCUS_GROUP] 🔄 Newer request queued during debounce, switching to: ${nextGroupId}`);
-            return this.focusGroup(nextGroupId);
-        }
-
-        focusGroupInProgress = true;
-        telemetry.track('focus_group_start', { groupId });
-        console.log(`[FOCUS_GROUP] 🔒 Set focusGroupInProgress = true`);
-        
-        try {
-            await this._focusGroupInternal(groupId);
-        } finally {
-            focusGroupInProgress = false;
-            console.log(`[FOCUS_GROUP] 🔓 Set focusGroupInProgress = false`);
-            
-            // Force immediate DB sync after group change (one of the 2 times we hit DB)
-            console.log('[FOCUS_GROUP] 🔄 Forcing immediate DB sync after group change...');
-            await SyncManager.getInstance().forceSyncNow().catch(err => {
-                console.error('[FOCUS_GROUP] Force sync failed:', err);
-            });
-            
-            // Broadcast fresh state to UI after group change completes
-            console.log('[FOCUS_GROUP] 📡 Broadcasting fresh state to UI...');
-            try {
-                const freshState = await SyncManager.getInstance().getDerivedState();
-                chrome.runtime.sendMessage({
-                    type: MessageType.STATE_UPDATED,
-                    payload: freshState
-                }).catch(() => {
-                    // Ignore if no listeners
-                });
-            } catch (e) {
-                // FIX #17: Log broadcast failures
-                errorLogger.log(e as Error, { context: 'broadcast_state_after_group_change', groupId });
-            }
-            
-            // If another request came in while we were working, execute it
-            if (pendingFocusGroupId) {
-                const nextGroupId = pendingFocusGroupId;
-                pendingFocusGroupId = null;
-                console.log(`[FOCUS_GROUP] 🔄 Executing queued request: ${nextGroupId}`);
-                setTimeout(() => this.focusGroup(nextGroupId), 0);
-            } else {
-                telemetry.track('focus_group_complete', { groupId });
-                console.log(`[FOCUS_GROUP] ✅ COMPLETE - No pending requests`);
-            }
-        }
+    /** Choose where new tabs are saved, without touching the open ones. */
+    async setActiveGroup(groupId: EntityId | null): Promise<void> {
+        await exclusive(() => setActive(groupId));
     },
 
-    async _focusGroupInternal(groupId: EntityId): Promise<void> {
-        console.log(`[FOCUS_INTERNAL] ━━━ START - groupId: ${groupId} ━━━`);
-        
-        const state = await SyncManager.getInstance().getDerivedState();
-        // FIX #14: Use index instead of O(n) filter over all tabs
-        const tabsByGroup = buildTabsByGroupIndex(state);
-        const relevantTabs = tabsByGroup.get(groupId) ?? [];
-        
-        console.log(`[FOCUS_INTERNAL] State - ${Object.keys(state.tabs).length} total tabs in DB`);
-        console.log(`[FOCUS_INTERNAL] Found ${relevantTabs.length} tabs for this group:`);
-        relevantTabs.forEach(t => {
-            console.log(`  - entityId: ${t.id}, chromeTabId: ${t.chromeTabId}, url: ${t.url}, title: "${t.title}"`);
+    /** Show a group's tabs. If several switches are requested in a row, only the last one runs. */
+    async focusGroup(request: FocusRequest): Promise<{ success: boolean; error?: string }> {
+        const turn = ++latestFocus;
+        const isLatest = () => turn === latestFocus;
+        telemetry.track('focus_group_start', { groupId: request.groupId });
+        return exclusive(async () => {
+            await setActive(request.groupId);
+            return isLatest() ? switchGroup(request, isLatest) : { success: true };
         });
+    },
 
-        const currentTabs = await chrome.tabs.query({});
-        console.log(`[FOCUS_INTERNAL] Currently ${currentTabs.length} Chrome tabs open`);
-        
-        const currentTabMap = new Map(currentTabs.map(t => [t.id, t]));
+    /** Focus a saved tab if it is open, otherwise open it. */
+    async openOrFocus(url: string, savedId?: EntityId, windowId?: number): Promise<void> {
+        await exclusive(async () => {
+            const linked = savedId ? await tabSession.chromeIdFor(savedId) : undefined;
+            if (linked != null) return showTab(linked);
 
-        // 1. Close tabs from other groups (use index: iterate only other groups)
-        // Defensive: never close pinned tabs or TaskSpace tabs, regardless of stale DB mappings.
-        const otherGroupChromeTabIds: number[] = [];
-        for (const [gid, tabs] of tabsByGroup) {
-            if (gid === groupId) continue;
-            for (const t of tabs) {
-                if (typeof t.chromeTabId !== 'number' || t.chromeTabId <= 0) continue;
-                const chromeTab = currentTabMap.get(t.chromeTabId);
-                if (!chromeTab) continue;
-                if (chromeTab.pinned) {
-                    console.log(`[FOCUS_INTERNAL] Skip closing pinned tab ${t.chromeTabId} (url: ${chromeTab.url})`);
-                    continue;
-                }
-                if (isTaskSpaceTabUrl(chromeTab.url)) {
-                    console.log(`[FOCUS_INTERNAL] Skip closing TaskSpace tab ${t.chromeTabId}`);
-                    continue;
-                }
-                otherGroupChromeTabIds.push(t.chromeTabId);
+            const { tabs: links } = await tabSession.read();
+            const existing = (await chrome.tabs.query({})).find((t) => t.id != null && t.url === url && (!savedId || !links[t.id]));
+            if (existing?.id != null) {
+                if (savedId) await tabSession.link(existing.id, savedId);
+                return showTab(existing.id);
             }
-        }
-        
-        if (otherGroupChromeTabIds.length > 0) {
-            console.log(`[FOCUS_INTERNAL] 🗑️ Closing ${otherGroupChromeTabIds.length} tabs from other groups:`);
-            otherGroupChromeTabIds.forEach(id => {
-                const tab = currentTabMap.get(id);
-                console.log(`  - Closing chromeTabId: ${id}, url: ${tab?.url}`);
-            });
-            
-            // Mark these tabs as intentionally closed (not user deletion)
-            const { tabTracker } = await import('./tabTracker');
-            tabTracker.markTabsForGroupSwitch(otherGroupChromeTabIds);
-            
-            await chrome.tabs.remove(otherGroupChromeTabIds).catch((error) => {
-                // FIX #17: Log critical tab close failures
-                errorLogger.log(error, { context: 'close_other_group_tabs', count: otherGroupChromeTabIds.length });
-            });
-            console.log(`[FOCUS_INTERNAL] ✅ Tabs closed`);
-        } else {
-            console.log(`[FOCUS_INTERNAL] No tabs from other groups to close`);
-        }
+            if (savedId) await openSavedTab({ id: savedId, url }, windowId, true);
+            else await chrome.tabs.create({ url, windowId, active: true });
+        });
+    },
 
-        // 2. Open tabs that should be in this group but aren't currently open
-        const tabsToOpen: typeof relevantTabs = [];
-        const existingChromeTabIds: number[] = [];
-
-        console.log(`[FOCUS_INTERNAL] Categorizing tabs for group ${groupId}:`);
-        for (const tab of relevantTabs) {
-            if (tab.chromeTabId && currentTabMap.has(tab.chromeTabId)) {
-                // Tab already exists
-                console.log(`  ✅ Already open - entityId: ${tab.id}, chromeTabId: ${tab.chromeTabId}`);
-                existingChromeTabIds.push(tab.chromeTabId);
-            } else if (tab.url && tab.url !== '#') {
-                // Tab needs to be reopened
-                console.log(`  🔄 Needs reopen - entityId: ${tab.id}, url: ${tab.url}`);
-                tabsToOpen.push(tab);
-            } else {
-                console.log(`  ⚠️ Skipping - entityId: ${tab.id}, invalid URL: ${tab.url}`);
+    /** The user removed these saved tabs in TaskSpace: close them and forget them. */
+    async closeSavedTabs(savedIds: EntityId[]): Promise<void> {
+        await exclusive(async () => {
+            for (const savedId of savedIds) {
+                const chromeTabId = await tabSession.chromeIdFor(savedId);
+                if (chromeTabId != null) await putAway([chromeTabId]);
+                await removeSavedTab(savedId);
             }
-        }
+        });
+    },
 
-        console.log(`[FOCUS_INTERNAL] Summary: ${existingChromeTabIds.length} already open, ${tabsToOpen.length} need reopening`);
+    /** The user deleted a group in TaskSpace: close whatever it had open. */
+    async closeGroupTabs(groupId: EntityId): Promise<void> {
+        await exclusive(async () => {
+            const state = await SyncManager.getInstance().getDerivedState();
+            const session = await tabSession.read();
+            const open = Object.entries(session.tabs).filter(([, savedId]) => state.tabs[savedId]?.groupId === groupId);
+            await putAway(open.map(([id]) => Number(id)));
+            if (session.activeGroupId === groupId) await tabSession.setActiveGroup(null);
+            if (session.focusedGroupId === groupId) await tabSession.setFocusedGroup(null);
+        });
+    },
 
-        // Get the window to open tabs in
-        const taskspaceTab = currentTabs.find(t => isTaskSpaceTabUrl(t.url));
-        const windowId = taskspaceTab?.windowId ?? currentTabs[0]?.windowId;
-
-        if (!windowId) {
-            console.warn('[FOCUS_INTERNAL] ❌ No window found to open tabs in');
-            return;
-        }
-        
-        console.log(`[FOCUS_INTERNAL] Target windowId: ${windowId}`);
-
-        // Reopen closed tabs
-        if (tabsToOpen.length > 0) {
-            console.log(`[FOCUS_INTERNAL] 🔄 Reopening ${tabsToOpen.length} tabs...`);
-            
-            // CRITICAL: Start reopening phase BEFORE creating any tabs
-            const { tabTracker } = await import('./tabTracker');
-            tabTracker.startReopeningPhase();
-            
-            try {
-                // Sort by creation date or order if available
-                const sortedTabs = tabsToOpen.sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
-                
-                for (let i = 0; i < sortedTabs.length; i++) {
-                    const tab = sortedTabs[i];
-                    console.log(`[FOCUS_INTERNAL] Creating tab ${i + 1}/${sortedTabs.length} - entityId: ${tab.id}, url: ${tab.url}`);
-                    
-                    try {
-                        const newTab = await chrome.tabs.create({
-                            url: tab.url,
-                            windowId,
-                            active: false,
-                        });
-                        
-                        if (newTab.id) {
-                            console.log(`[FOCUS_INTERNAL] ✅ Tab created - chromeTabId: ${newTab.id}`);
-                            existingChromeTabIds.push(newTab.id);
-                            
-                            // Update the chromeTabId mapping in storage IMMEDIATELY
-                            console.log(`[FOCUS_INTERNAL] Updating storage mapping: ${newTab.id} -> ${tab.id}`);
-                            await chrome.storage.local.get('taskspace_chromeTabId_to_tabId').then(async (result) => {
-                                const map = (result['taskspace_chromeTabId_to_tabId'] ?? {}) as Record<number, string>;
-                                map[newTab.id!] = tab.id;
-                                await chrome.storage.local.set({ 'taskspace_chromeTabId_to_tabId': map });
-                                console.log(`[FOCUS_INTERNAL] ✅ Storage mapping updated`);
-                            });
-                            
-                            // CRITICAL: Update the chromeTabId in local state (no DB sync - it's runtime-only!)
-                            console.log(`[FOCUS_INTERNAL] Updating chromeTabId in local state: ${tab.id} -> ${newTab.id}`);
-                            await SyncManager.getInstance().updateLocalTabField(tab.id, 'chromeTabId', newTab.id);
-                            console.log(`[FOCUS_INTERNAL] ✅ Local chromeTabId updated (no DB write)`);
-                        }
-                    } catch (error) {
-                        // FIX #17: Log tab reopen failures
-                        console.error(`[FOCUS_INTERNAL] ❌ Failed to reopen tab:`, tab.url, error);
-                        errorLogger.log(error as Error, { context: 'reopen_tab', tabId: tab.id, url: tab.url });
-                    }
-                }
-            } finally {
-                // CRITICAL: End reopening phase AFTER all tabs are created
-                tabTracker.endReopeningPhase();
-            }
-        } else {
-            console.log(`[FOCUS_INTERNAL] No tabs need reopening`);
-        }
-
-        if (existingChromeTabIds.length === 0) {
-            console.log('[FOCUS_INTERNAL] ⚠️ No tabs to focus for this group');
-            return;
-        }
-
-        console.log(`[FOCUS_INTERNAL] Total tabs for this group: ${existingChromeTabIds.length}`);
-
-        // 3. Bring this group's tabs to the front of the tab strip
-        console.log(`[FOCUS_INTERNAL] 📍 Moving tabs to front...`);
-        try {
-            await chrome.tabs.move(existingChromeTabIds, { windowId, index: 0 });
-            console.log(`[FOCUS_INTERNAL] ✅ Tabs moved to front`);
-        } catch (e) {
-            // FIX #17: Log tab move failures
-            console.warn('[FOCUS_INTERNAL] ⚠️ Tab move failed:', e);
-            errorLogger.log(e as Error, { context: 'move_tabs_to_front', count: existingChromeTabIds.length });
-        }
-
-        // 4. Focus tab (but skip if user is already on TaskSpace UI)
-        const allTabs = await chrome.tabs.query({ windowId });
-        const currentActiveTab = allTabs.find(t => t.active);
-        
-        if (currentActiveTab && isTaskSpaceTabUrl(currentActiveTab.url)) {
-            console.log(`[FOCUS_INTERNAL] ⏸️ User is on TaskSpace UI - keeping focus here`);
-        } else {
-            // Find a non-TaskSpace tab to focus
-            let tabToFocus = existingChromeTabIds[0];
-            
-            for (const chromeTabId of existingChromeTabIds) {
-                const tab = await chrome.tabs.get(chromeTabId).catch(() => null);
-                if (tab && !isTaskSpaceTabUrl(tab.url)) {
-                    tabToFocus = chromeTabId;
-                    break;
-                }
-            }
-            
-            console.log(`[FOCUS_INTERNAL] 🎯 Focusing tab: ${tabToFocus}`);
-            await chrome.tabs.update(tabToFocus, { active: true });
-        }
-        
-        console.log(`[FOCUS_INTERNAL] ━━━ COMPLETE - Focused group "${groupId}" with ${existingChromeTabIds.length} tabs ━━━`);
-    }
+    /** TaskSpace changed saved tabs directly: reload them and put away any that moved out of the group on screen. */
+    async refresh(): Promise<void> {
+        await exclusive(async () => {
+            const sync = SyncManager.getInstance();
+            const before = await sync.getDerivedState();
+            await sync.push();
+            if (!(await sync.pull())) return;
+            const after = await sync.getDerivedState();
+            const { tabs, focusedGroupId } = await tabSession.read();
+            const movedOut = Object.entries(tabs).filter(([, savedId]) =>
+                before.tabs[savedId]?.groupId === focusedGroupId && after.tabs[savedId] && after.tabs[savedId].groupId !== focusedGroupId);
+            await putAway(movedOut.map(([id]) => Number(id)));
+        });
+    },
 };

@@ -1,18 +1,11 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import * as schema from './schema';
-import dotenv from 'dotenv';
+import { connection } from './connection';
 
-dotenv.config();
-
-const pool = new Pool({
-    user: process.env.DB_USER || 'postgres',
-    host: process.env.DB_HOST || 'localhost',
-    database: process.env.DB_NAME || 'taskspace',
-    password: process.env.DB_PASSWORD || 'postgres',
-    port: parseInt(process.env.DB_PORT || '5432'),
-    ssl: false, // Disable SSL for local development
-});
+const pool = new Pool(connection);
+// Hosted databases close idle connections; without a listener that would crash the server
+pool.on('error', (err) => console.error('Idle database connection lost:', err.message));
 
 export const db = drizzle(pool, { schema });
 

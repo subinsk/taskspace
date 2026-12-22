@@ -1,4 +1,7 @@
 # Testing Guide - Architecture Fixes Validation
+
+> **Replaced by [docs/TEST_PLAN.md](docs/TEST_PLAN.md).** This guide describes the extension as it was in February 2026.
+
 **Date:** 2026-02-01  
 **Version:** Post-Architecture-Fix
 

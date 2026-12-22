@@ -1,5 +1,7 @@
 # Flow 2: Extension Bootstrap & Token Handoff
 
+> **Outdated in part.** The extension's tab tracking and sync were rewritten in December 2026. See [TAB_TRACKING.md](TAB_TRACKING.md) for how they work now.
+
 **Audit scope:** Extension lifecycle, website↔extension communication, auth token handoff so the extension can call the API.  
 **Principal Engineer / CTO audit checklist.**
 

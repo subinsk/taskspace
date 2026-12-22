@@ -3,7 +3,6 @@
 // We essentially rely on the page sending a "GET_TASKSPACE_EXTENSION_ID" message.
 
 import { MessageType } from '../shared/messages/types';
-import { CONFIG } from '../shared/constants';
 
 let EXTENSION_ID: string;
 let isContextInvalidated = false;
@@ -23,23 +22,16 @@ try {
  */
 function checkExtensionContext(): boolean {
     if (isContextInvalidated) return false;
-    
-    try {
-        // Try to access chrome.runtime.id to verify context is valid
-        void chrome.runtime.id;
-        return true;
-    } catch (error) {
-        isContextInvalidated = true;
-        console.warn('[TaskSpace Content] Extension context invalidated. Please reload this page.');
-        
-        // Notify the page that extension needs reload
-        window.postMessage({
-            type: 'TASKSPACE_EXTENSION_CONTEXT_INVALIDATED',
-            message: 'Extension was reloaded. Please refresh this page.'
-        }, '*');
-        
-        return false;
-    }
+    // After an extension reload chrome.runtime.id becomes undefined in pages that were already open
+    if (chrome.runtime?.id) return true;
+
+    isContextInvalidated = true;
+    console.warn('[TaskSpace Content] Extension context invalidated. Please reload this page.');
+    window.postMessage({
+        type: 'TASKSPACE_EXTENSION_CONTEXT_INVALIDATED',
+        message: 'Extension was reloaded. Please refresh this page.'
+    }, '*');
+    return false;
 }
 
 /**
@@ -52,17 +44,9 @@ async function safeSendMessage(message: any): Promise<any> {
     
     try {
         return await chrome.runtime.sendMessage(message);
-    } catch (error: any) {
-        // Check if it's a context invalidation error (suppress logging)
-        const errorMsg = error?.message || '';
-        if (errorMsg.includes('Extension context invalidated') || 
-            errorMsg.includes('Could not establish connection') ||
-            errorMsg.includes('The message port closed')) {
-            isContextInvalidated = true;
-            checkExtensionContext(); // This will notify the page (only once)
-            // Don't throw - just return empty result to prevent console spam
-            return null;
-        }
+    } catch (error) {
+        // Only give up on the extension if it is really gone; a single failed message is not proof of that
+        if (!checkExtensionContext()) return null;
         throw error;
     }
 }
@@ -87,31 +71,23 @@ window.addEventListener('message', (event) => {
         // Website (logged-in user) sends token so the extension can call the API (e.g. sync new tabs)
         if (!checkExtensionContext()) return;
         
-        const token = data.token as string | undefined;
-        const user = data.user;
-        try {
-            if (token) {
-                // FIX #21: Store token in session storage (cleared on browser close); fallback sync to local for older clients
-                const payload = { [CONFIG.STORAGE_KEYS.AUTH_TOKEN]: token, ...(user != null && { user }) };
-                if (chrome.storage?.session) {
-                    chrome.storage.session.set(payload, () => {
-                        console.log('[TaskSpace Content] Auth token stored in session');
-                    });
-                }
-                chrome.storage.local.set(payload, () => {});
-            } else {
-                chrome.storage.session?.remove?.([CONFIG.STORAGE_KEYS.AUTH_TOKEN, 'user'], () => {});
-                chrome.storage.local.remove([CONFIG.STORAGE_KEYS.AUTH_TOKEN, 'user'], () => {});
-            }
-        } catch (error) {
-            console.error('[TaskSpace Content] Failed to set auth token:', error);
-        }
+        safeSendMessage({
+            type: MessageType.SET_AUTH_TOKEN,
+            payload: { token: data.token, user: data.user }
+        }).catch((err) => console.error('[TaskSpace Content] Failed to set auth token:', err));
+    } else if (data.type === 'TASKSPACE_REFRESH') {
+        safeSendMessage({ type: MessageType.REFRESH }).catch((err) => console.warn('[TaskSpace Content] Refresh failed:', err));
+    } else if (data.type === 'TASKSPACE_CLOSE_GROUP_TABS' && typeof data.groupId === 'string') {
+        safeSendMessage({ type: MessageType.CLOSE_GROUP_TABS, payload: { groupId: data.groupId } })
+            .catch((err) => console.warn('[TaskSpace Content] Close group tabs failed:', err));
     } else if (data.type === 'TASKSPACE_OPEN_OR_FOCUS_TAB' && typeof data.url === 'string') {
+        // Tell the page right away that we have it: opening can wait behind a group switch
+        if (checkExtensionContext()) window.postMessage({ type: 'TASKSPACE_OPEN_OR_FOCUS_TAB_RECEIVED' }, '*');
         safeSendMessage({
             type: MessageType.OPEN_OR_FOCUS_TAB,
-            payload: { url: data.url }
+            payload: { url: data.url, entityId: data.entityId }
         }).then((response) => {
-            window.postMessage({ type: 'TASKSPACE_OPEN_OR_FOCUS_TAB_RESULT', success: response?.success ?? true }, '*');
+            window.postMessage({ type: 'TASKSPACE_OPEN_OR_FOCUS_TAB_RESULT', success: response?.success ?? false }, '*');
         }).catch(() => {
             window.postMessage({ type: 'TASKSPACE_OPEN_OR_FOCUS_TAB_RESULT', success: false }, '*');
         });
@@ -177,7 +153,7 @@ window.addEventListener('message', (event) => {
     } else if (data.type === 'TASKSPACE_CLOSE_TABS_BY_ENTITY' && Array.isArray(data.entityIds)) {
         const entityIds = data.entityIds as string[];
         safeSendMessage({ type: MessageType.CLOSE_TABS_BY_ENTITY, payload: { entityIds } }).then((res) => {
-            window.postMessage({ type: 'TASKSPACE_BULK_TABS_RESULT', success: res?.success ?? true }, '*');
+            window.postMessage({ type: 'TASKSPACE_BULK_TABS_RESULT', success: res?.success ?? false }, '*');
         }).catch((err) => {
             console.warn('[TaskSpace Content] Close tabs by entity failed:', err);
             window.postMessage({ type: 'TASKSPACE_BULK_TABS_RESULT', success: false }, '*');

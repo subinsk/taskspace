@@ -5,13 +5,14 @@ import { describe, it, expect } from 'vitest';
 import { buildTabsByGroupIndex } from '../../src/shared/utils/domainIndex';
 import type { DomainState, TabItem } from '../../src/shared/models/types';
 
-function makeTab(id: string, groupId: string, chromeTabId = 0): TabItem {
+function makeTab(id: string, groupId: string): TabItem {
     return {
         id,
-        chromeTabId,
         title: 'Tab',
         url: 'https://example.com',
         groupId,
+        order: 0,
+        version: 1,
         createdAt: Date.now(),
     };
 }
@@ -28,9 +29,9 @@ describe('buildTabsByGroupIndex', () => {
             workspaces: {},
             groups: {},
             tabs: {
-                't1': makeTab('t1', 'g1', 1),
-                't2': makeTab('t2', 'g1', 2),
-                't3': makeTab('t3', 'g2', 3),
+                't1': makeTab('t1', 'g1'),
+                't2': makeTab('t2', 'g1'),
+                't3': makeTab('t3', 'g2'),
             },
         };
         const index = buildTabsByGroupIndex(state);

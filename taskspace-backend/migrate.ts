@@ -2,17 +2,9 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
 import * as schema from './src/data/schema';
-import dotenv from 'dotenv';
+import { connection } from './src/data/connection';
 
-dotenv.config();
-
-const pool = new Pool({
-    user: process.env.DB_USER || 'postgres',
-    host: process.env.DB_HOST || 'localhost',
-    database: process.env.DB_NAME || 'taskspace',
-    password: process.env.DB_PASSWORD || 'admin',
-    port: parseInt(process.env.DB_PORT || '5432'),
-});
+const pool = new Pool(connection);
 
 const db = drizzle(pool, { schema });
 

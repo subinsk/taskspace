@@ -2,7 +2,8 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { db } from '../../data/drizzle';
 import { workspaces, groups, tabs } from '../../data/schema';
-import { eq, asc, inArray } from 'drizzle-orm';
+import { nextTabOrder } from '../../data/tabOrder';
+import { and, eq, asc, inArray } from 'drizzle-orm';
 
 /** Normalize Express param to string (params can be string | string[]). */
 function param(req: AuthRequest, key: string): string {
@@ -116,7 +117,7 @@ export const getWorkspaceTree = async (req: AuthRequest, res: Response) => {
         const groupsList = await db.select().from(groups).where(eq(groups.workspace_id, workspaceId)).orderBy(asc(groups.order_index));
         const groupIds = groupsList.map((g) => g.id);
         const allTabs = groupIds.length
-            ? await db.select().from(tabs).where(inArray(tabs.group_id, groupIds)).orderBy(asc(tabs.order_index))
+            ? await db.select().from(tabs).where(inArray(tabs.group_id, groupIds)).orderBy(asc(tabs.order_index), asc(tabs.id))
             : [];
 
         const tabsByGroupId = new Map<string, typeof allTabs>();
@@ -169,7 +170,7 @@ export const createTab = async (req: AuthRequest, res: Response) => {
             title: title || 'Untitled',
             url: url || '#',
             favicon: favicon ?? null,
-            order_index: 0,
+            order_index: await nextTabOrder(db, groupId),
         }).returning();
 
         res.status(201).json(result[0]);
@@ -184,7 +185,7 @@ export const updateTab = async (req: AuthRequest, res: Response) => {
         const userId = req.user!.id;
         const workspaceId = param(req, 'workspaceId');
         const tabId = param(req, 'tabId');
-        const { group_id, title, url, favicon } = req.body;
+        const { group_id, title, url, favicon, order_index } = req.body;
 
         const [workspace] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId));
         if (!workspace || workspace.user_id !== userId) {
@@ -198,17 +199,28 @@ export const updateTab = async (req: AuthRequest, res: Response) => {
             return res.status(404).json({ error: 'Tab not found' });
         }
 
-        const updates: { group_id?: string; title?: string; url?: string; favicon?: string | null } = {};
-        if (group_id !== undefined && validGroupIds.has(group_id)) updates.group_id = group_id;
+        const updates: Partial<typeof tabs.$inferInsert> = {};
+        if (group_id !== undefined && group_id !== tab.group_id) {
+            // The target may be in another of the user's spaces
+            const [target] = await db.select({ id: groups.id }).from(groups)
+                .innerJoin(workspaces, eq(groups.workspace_id, workspaces.id))
+                .where(and(eq(groups.id, group_id), eq(workspaces.user_id, userId)));
+            if (!target) return res.status(404).json({ error: 'Target group not found' });
+            updates.group_id = group_id;
+            updates.order_index = await nextTabOrder(db, group_id);
+        }
         if (title !== undefined) updates.title = title;
         if (url !== undefined) updates.url = url;
         if (favicon !== undefined) updates.favicon = favicon;
+        if (Number.isInteger(order_index)) updates.order_index = order_index;
 
         if (Object.keys(updates).length === 0) {
             return res.json(tab);
         }
 
-        const [updated] = await db.update(tabs).set(updates).where(eq(tabs.id, tabId)).returning();
+        const [updated] = await db.update(tabs)
+            .set({ ...updates, version: tab.version + 1, updated_at: new Date() })
+            .where(eq(tabs.id, tabId)).returning();
         res.json(updated);
     } catch (error) {
         console.error('Error updating tab:', error);

@@ -3,11 +3,11 @@ export type Timestamp = number;
 
 export interface TabItem {
     id: EntityId;
-    chromeTabId: number;
     title: string;
     url: string;
     favIconUrl?: string;
     groupId: EntityId;
+    order: number;
     createdAt: Timestamp;
     version: number;
 }

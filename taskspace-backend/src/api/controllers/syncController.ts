@@ -4,6 +4,7 @@ import { Mutation, MutationResult } from '../../shared/sync';
 import { sanitizeTitle, validateUrl } from '../../shared/sanitize';
 import { db } from '../../data/drizzle';
 import { workspaces, processedIntents, groups, tabs } from '../../data/schema';
+import { nextTabOrder } from '../../data/tabOrder';
 import { eq, inArray, and, gt } from 'drizzle-orm';
 
 // FIX #9: Throw to rollback transaction on first failure (all-or-nothing)
@@ -15,11 +16,36 @@ function failMutation(entityId: string, error: string, conflict?: any): never {
     throw err;
 }
 
+/**
+ * Clients retry server errors but drop refused changes, so a change that can never succeed must not look like a
+ * server error: it would block everything queued behind it.
+ */
+function failureStatus(error: any): number {
+    const { code = '', constraint = '' } = error?.cause ?? error ?? {};
+    // The same change arrived twice at once and the other copy won: a resend will be recognised
+    if (constraint === 'processed_intents_pkey') return 503;
+    const refused = /^2[23]/.test(code); // Postgres: invalid data, or a broken constraint
+    return refused || error instanceof TypeError ? 422 : 503;
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Reject changes to a tab that belongs to someone else. */
+async function requireOwnTab(tx: Tx, tab: { id: string; group_id: string }, userId: string): Promise<void> {
+    const [owned] = await tx.select({ id: groups.id }).from(groups)
+        .innerJoin(workspaces, eq(groups.workspace_id, workspaces.id))
+        .where(and(eq(groups.id, tab.group_id), eq(workspaces.user_id, userId)));
+    if (!owned) failMutation(tab.id, 'Tab not found');
+}
+
 export const handleMutations = async (req: AuthRequest, res: Response) => {
     try {
         const userId = req.user!.id;
         const mutations: Mutation[] = req.body.mutations;
         const results: MutationResult[] = [];
+        if (!Array.isArray(mutations)) {
+            return res.status(400).json({ error: 'mutations must be a list' });
+        }
 
         await db.transaction(async (tx) => {
             for (const mutation of mutations) {
@@ -68,7 +94,7 @@ export const handleMutations = async (req: AuthRequest, res: Response) => {
                         title: sanitizeTitle(mutation.payload.title),
                         url: validateUrl(mutation.payload.url),
                         favicon: mutation.payload.favIconUrl ?? null,
-                        order_index: 0,
+                        order_index: await nextTabOrder(tx, groupId),
                         version: 1,
                         updated_at: new Date()
                     });
@@ -78,6 +104,7 @@ export const handleMutations = async (req: AuthRequest, res: Response) => {
                     if (!current) {
                         failMutation(tabId, 'Tab not found');
                     }
+                    await requireOwnTab(tx, current!, userId);
                     if (current!.version !== mutation.version) {
                         failMutation(
                             tabId,
@@ -205,6 +232,7 @@ export const handleMutations = async (req: AuthRequest, res: Response) => {
                     if (!tab) {
                         failMutation(tabId, 'Tab not found');
                     }
+                    await requireOwnTab(tx, tab, userId);
                     const [targetGrp] = await tx.select().from(groups).where(eq(groups.id, targetGroupId));
                     if (!targetGrp) {
                         failMutation(tabId, 'Target group not found');
@@ -250,7 +278,8 @@ export const handleMutations = async (req: AuthRequest, res: Response) => {
             return;
         }
         console.error('Sync error:', error);
-        res.status(500).json({ error: 'Sync failed' });
+        const status = failureStatus(error);
+        res.status(status).json({ error: status === 422 ? 'Invalid change' : 'Sync failed' });
     }
 };
 

@@ -1,76 +1,79 @@
-# Taskspace
+# TaskSpace
 
-A context-first tab manager for Chrome that organizes your browser based on your mental model.
+A tab manager for Chrome that works like Workona: every group remembers its own tabs, and switching group swaps the
+tabs in your browser.
 
-## Prerequisites
+| Folder | What it is |
+|---|---|
+| `taskspace-website` | The app you see (Next.js). A git submodule |
+| `taskspace-extension` | Chrome extension that records, opens and closes tabs |
+| `taskspace-backend` | API (Express + Postgres) |
+| `e2e` | Tests in a real browser |
 
-Before running the project, ensure you have the following installed/configured:
+## Run it locally
 
-1.  **Node.js**: v18+ (LTS recommended).
-2.  **PostgreSQL**: A running PostgreSQL instance (Local or Cloud like Neon/Railway).
-    - Connection string format: `postgres://user:pass@host:5432/dbname`
-3.  **Google Cloud Project** (Optional for Google Sign-In):
-    - Create a project at [console.cloud.google.com](https://console.cloud.google.com).
-    - Create OAuth 2.0 Credentials (Web Application).
-    - Add Redirect URI: `http://localhost:3000/api/auth/google/callback`.
+You need Node.js 20+ and PostgreSQL.
 
-## Setup Instructions
+```bash
+git clone --recurse-submodules https://github.com/subinsk/taskspace.git
+# already cloned? run: git submodule update --init
+```
 
-### 1. Backend Setup (`taskspace-backend`)
-
-The backend manages authentication, sync state, and persistence.
+**1. API, on port 3001.** Create an empty database called `taskspace`, then:
 
 ```bash
 cd taskspace-backend
 npm install
-
-# Configure Environment Variables
-# Create a .env file:
-# PORT=3000
-# DATABASE_URL=postgres://...
-# JWT_SECRET=your-secret-key
-# GOOGLE_CLIENT_ID=your-client-id
-# GOOGLE_CLIENT_SECRET=your-client-secret
-# EXTENSION_ID=your-chrome-extension-id (See Step 2)
-
-# Run Migrations (if using database)
-# npm run db:push
-
-# Start Server
+# create .env, see below
+npm run db:create-tables
 npm run dev
 ```
 
-### 2. Extension Setup (`taskspace-extension`)
+`.env`:
 
-The Chrome Extension provides the UI and Tab Intelligence.
+```ini
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/taskspace
+JWT_SECRET=any-long-random-text
+# Only for "Sign in with Google":
+# GOOGLE_CLIENT_ID=
+# GOOGLE_CLIENT_SECRET=
+```
+
+**2. Website, on port 3000:**
+
+```bash
+cd taskspace-website
+npm install
+npm run dev
+```
+
+**3. Extension:**
 
 ```bash
 cd taskspace-extension
 npm install
-
-# Build for Production
 npm run build
 ```
 
-**Load into Chrome:**
-1.  Open Chrome and navigate to `chrome://extensions`.
-2.  Enable **Developer Mode** (top right).
-3.  Click **Load unpacked**.
-4.  Select the `taskspace-extension/dist` folder.
-5.  **Copy the ID** of the installed extension (e.g., `abcdefghijklmnop...`).
-6.  Paste this ID into your Backend `.env` as `EXTENSION_ID` and also update `authController.ts` if currently hardcoded.
+Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose `taskspace-extension/dist`.
 
-### 3. Usage
+**4. Use it.** Click the TaskSpace icon, sign up, and open a group. Tabs you open now belong to that group. Click
+another group to swap them.
 
-1.  Ensure Backend is running on `http://localhost:3000`.
-2.  Click the Taskspace extension icon in Chrome.
-3.  **Login**: Use `demo@taskspace.com` / `demo` for instant access if DB is mock, or register a new account.
-4.  **Create Context**: Create a Workspace ("Work"), a Group ("Project Alpha").
-5.  **Focus**: Click the "Play" button on a Group.
-    - All *other* tabs will collapse (if using Tab Groups) or hide.
-    - New tabs opened will be tracked under "Project Alpha".
+## Tests
+
+See [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
+
+## Going live
+
+See [DEPLOYMENT.md](DEPLOYMENT.md). For how recording and syncing work, see
+[docs/TAB_TRACKING.md](docs/TAB_TRACKING.md).
 
 ## Troubleshooting
 
--   **"Network Request Failed"**: Ensure backend is running and `API_BASE_URL` in `extension/src/shared/constants.ts` matches (default `http://localhost:3000/api/v1`).
--   **Google Login fails**: Check `Authorized Redirect URIs` in Google Console match your backend URL.
+- **Tabs are not saved.** Check that the dashboard says the extension is active and that a group is open. After
+  rebuilding the extension, reload it in `chrome://extensions` and refresh the TaskSpace page.
+- **The app cannot reach the API.** It expects `http://localhost:3001/api/v1`. Open `http://localhost:3001/health` to
+  see whether the API and its database are up.
+- **Google sign-in fails.** The redirect address in Google Cloud must be
+  `http://localhost:3001/api/v1/auth/google/callback`.
