@@ -4,8 +4,12 @@ import { Mutation, MutationResult } from '../../shared/sync';
 import { sanitizeTitle, validateUrl } from '../../shared/sanitize';
 import { db } from '../../data/drizzle';
 import { workspaces, processedIntents, groups, tabs } from '../../data/schema';
+import { canOpen, findGroup, findSpace } from '../../data/access';
+import { rememberTab } from '../../data/history';
 import { nextTabOrder } from '../../data/tabOrder';
-import { eq, inArray, and, gt } from 'drizzle-orm';
+import { isReserved } from '../params';
+import { eq, and, getTableColumns, gt } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
 // FIX #9: Throw to rollback transaction on first failure (all-or-nothing)
 function failMutation(entityId: string, error: string, conflict?: any): never {
@@ -30,12 +34,12 @@ function failureStatus(error: any): number {
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-/** Reject changes to a tab that belongs to someone else. */
-async function requireOwnTab(tx: Tx, tab: { id: string; group_id: string }, userId: string): Promise<void> {
-    const [owned] = await tx.select({ id: groups.id }).from(groups)
-        .innerJoin(workspaces, eq(groups.workspace_id, workspaces.id))
-        .where(and(eq(groups.id, tab.group_id), eq(workspaces.user_id, userId)));
-    if (!owned) failMutation(tab.id, 'Tab not found');
+/** A space the user owns. Renaming or deleting it, and deleting its groups, is not for people it is shared with. */
+async function requireOwnSpace(tx: Tx, entityId: string, spaceId: string, userId: string) {
+    const space = await findSpace(tx, spaceId, userId);
+    if (!space) failMutation(entityId, 'Workspace not found or access denied');
+    if (space.user_id !== userId) failMutation(entityId, 'Only the owner of this space can do that');
+    return space;
 }
 
 export const handleMutations = async (req: AuthRequest, res: Response) => {
@@ -67,6 +71,7 @@ export const handleMutations = async (req: AuthRequest, res: Response) => {
                 let newVersion = mutation.version + 1;
 
                 if (mutation.type === 'CREATE_WORKSPACE') {
+                    if (isReserved(mutation.payload.title)) failMutation(mutation.entityId, 'Reserved name');
                     await tx.insert(workspaces).values({
                         id: mutation.entityId,
                         user_id: userId,
@@ -80,17 +85,13 @@ export const handleMutations = async (req: AuthRequest, res: Response) => {
                     if (!groupId) {
                         failMutation(mutation.entityId, 'Missing groupId');
                     }
-                    const [grp] = await tx.select().from(groups).where(eq(groups.id, groupId));
-                    if (!grp) {
+                    if (!(await findGroup(tx, groupId, userId))) {
                         failMutation(mutation.entityId, 'Group not found');
-                    }
-                    const [ws] = await tx.select().from(workspaces).where(eq(workspaces.id, grp.workspace_id));
-                    if (!ws || ws.user_id !== userId) {
-                        failMutation(mutation.entityId, 'Workspace not found or access denied');
                     }
                     await tx.insert(tabs).values({
                         id: mutation.entityId,
                         group_id: groupId,
+                        user_id: userId,
                         title: sanitizeTitle(mutation.payload.title),
                         url: validateUrl(mutation.payload.url),
                         favicon: mutation.payload.favIconUrl ?? null,
@@ -101,10 +102,9 @@ export const handleMutations = async (req: AuthRequest, res: Response) => {
                 } else if (mutation.type === 'UPDATE_TAB') {
                     const tabId = mutation.entityId;
                     const [current] = await tx.select().from(tabs).where(eq(tabs.id, tabId));
-                    if (!current) {
+                    if (current?.user_id !== userId) {
                         failMutation(tabId, 'Tab not found');
                     }
-                    await requireOwnTab(tx, current!, userId);
                     if (current!.version !== mutation.version) {
                         failMutation(
                             tabId,
@@ -134,23 +134,17 @@ export const handleMutations = async (req: AuthRequest, res: Response) => {
                         }
                         continue;
                     }
-                    const [grp] = await tx.select().from(groups).where(eq(groups.id, tab.group_id));
-                    if (!grp) {
-                        // Group deleted (cascade would have removed tab, but handle defensively)
-                        failMutation(tabId, 'Parent group not found');
-                    }
-                    const [ws] = await tx.select().from(workspaces).where(eq(workspaces.id, grp.workspace_id));
-                    if (!ws || ws.user_id !== userId) {
+                    if (tab.user_id !== userId) {
                         failMutation(tabId, 'Access denied');
                     }
+                    await rememberTab(tx, tab);
                     await tx.delete(tabs).where(eq(tabs.id, tabId));
                 } else if (mutation.type === 'CREATE_GROUP') {
                     const workspaceId = mutation.payload?.workspaceId;
                     if (!workspaceId) {
                         failMutation(mutation.entityId, 'Missing workspaceId');
                     }
-                    const [ws] = await tx.select().from(workspaces).where(eq(workspaces.id, workspaceId));
-                    if (!ws || ws.user_id !== userId) {
+                    if (!(await findSpace(tx, workspaceId, userId))) {
                         failMutation(mutation.entityId, 'Workspace not found or access denied');
                     }
                     await tx.insert(groups).values({
@@ -163,7 +157,7 @@ export const handleMutations = async (req: AuthRequest, res: Response) => {
                     });
                 } else if (mutation.type === 'UPDATE_GROUP') {
                     const groupId = mutation.entityId;
-                    const [grp] = await tx.select().from(groups).where(eq(groups.id, groupId));
+                    const grp = (await findGroup(tx, groupId, userId))?.group;
                     if (!grp) {
                         failMutation(groupId, 'Group not found');
                     }
@@ -173,10 +167,6 @@ export const handleMutations = async (req: AuthRequest, res: Response) => {
                             'Version conflict - data was modified by another client',
                             { id: grp!.id, version: grp!.version, updatedAt: grp!.updated_at?.getTime() || Date.now() }
                         );
-                    }
-                    const [ws] = await tx.select().from(workspaces).where(eq(workspaces.id, grp.workspace_id));
-                    if (!ws || ws.user_id !== userId) {
-                        failMutation(groupId, 'Access denied');
                     }
                     const updates: Record<string, unknown> = { updated_at: new Date() };
                     if (mutation.payload?.title != null) updates.title = sanitizeTitle(mutation.payload.title);
@@ -188,17 +178,14 @@ export const handleMutations = async (req: AuthRequest, res: Response) => {
                     const groupId = mutation.entityId;
                     const [grp] = await tx.select().from(groups).where(eq(groups.id, groupId));
                     if (grp) {
-                        const [ws] = await tx.select().from(workspaces).where(eq(workspaces.id, grp.workspace_id));
-                        if (!ws || ws.user_id !== userId) {
-                            failMutation(groupId, 'Access denied');
-                        }
+                        await requireOwnSpace(tx, groupId, grp.workspace_id, userId);
                         await tx.delete(groups).where(eq(groups.id, groupId));
                     }
                 } else if (mutation.type === 'UPDATE_WORKSPACE') {
                     const workspaceId = mutation.entityId;
-                    const [ws] = await tx.select().from(workspaces).where(eq(workspaces.id, workspaceId));
-                    if (!ws || ws.user_id !== userId) {
-                        failMutation(workspaceId, 'Workspace not found or access denied');
+                    const ws = await requireOwnSpace(tx, workspaceId, workspaceId, userId);
+                    if (mutation.payload?.title != null && (isReserved(ws.title) || isReserved(mutation.payload.title))) {
+                        failMutation(workspaceId, 'Reserved name');
                     }
                     if (ws!.version !== mutation.version) {
                         failMutation(
@@ -217,9 +204,8 @@ export const handleMutations = async (req: AuthRequest, res: Response) => {
                     const workspaceId = mutation.entityId;
                     const [ws] = await tx.select().from(workspaces).where(eq(workspaces.id, workspaceId));
                     if (ws) {
-                        if (ws.user_id !== userId) {
-                            failMutation(workspaceId, 'Access denied');
-                        }
+                        await requireOwnSpace(tx, workspaceId, workspaceId, userId);
+                        if (isReserved(ws.title)) failMutation(workspaceId, 'The Unsaved space cannot be deleted');
                         await tx.delete(workspaces).where(eq(workspaces.id, workspaceId));
                     }
                 } else if (mutation.type === 'MOVE_TAB') {
@@ -229,17 +215,11 @@ export const handleMutations = async (req: AuthRequest, res: Response) => {
                         failMutation(tabId, 'Missing target groupId');
                     }
                     const [tab] = await tx.select().from(tabs).where(eq(tabs.id, tabId));
-                    if (!tab) {
+                    if (tab?.user_id !== userId) {
                         failMutation(tabId, 'Tab not found');
                     }
-                    await requireOwnTab(tx, tab, userId);
-                    const [targetGrp] = await tx.select().from(groups).where(eq(groups.id, targetGroupId));
-                    if (!targetGrp) {
+                    if (!(await findGroup(tx, targetGroupId, userId))) {
                         failMutation(tabId, 'Target group not found');
-                    }
-                    const [ws] = await tx.select().from(workspaces).where(eq(workspaces.id, targetGrp.workspace_id));
-                    if (!ws || ws.user_id !== userId) {
-                        failMutation(tabId, 'Access denied');
                     }
                     await tx.update(tabs).set({
                         group_id: targetGroupId,
@@ -283,83 +263,20 @@ export const handleMutations = async (req: AuthRequest, res: Response) => {
     }
 };
 
-// FIX #6: Implement pullDelta for multi-device sync
+/** Everything the user can open, with only their own tabs. `since` (ms) limits it to rows changed after that moment. */
 export const pullDelta = async (req: AuthRequest, res: Response) => {
-    try {
-        const userId = req.user!.id;
-        const since = req.query.since ? parseInt(req.query.since as string) : 0;
-        const sinceDate = new Date(since);
+    const userId = req.user!.id;
+    const since = parseInt(String(req.query.since ?? ''), 10) || 0;
+    const newer = (column: AnyPgColumn) => (since > 0 ? gt(column, new Date(since)) : undefined);
 
-        console.log(`[PULL_DELTA] User ${userId} pulling changes since ${sinceDate.toISOString()}`);
-
-        // When since=0 fetch everything; otherwise only rows updated after the timestamp.
-        // Always fetch all workspaces so we have the full set of workspace IDs for the joins below.
-        const userWorkspaces = await db
-            .select()
-            .from(workspaces)
-            .where(
-                since > 0
-                    ? and(eq(workspaces.user_id, userId), gt(workspaces.updated_at, sinceDate))
-                    : eq(workspaces.user_id, userId)
-            );
-
-        // We need ALL workspace IDs (not just updated ones) to scope group/tab queries correctly.
-        // Fetch the full set of workspace IDs for this user.
-        const allUserWorkspaceIds = since > 0
-            ? (await db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.user_id, userId))).map(w => w.id)
-            : userWorkspaces.map(w => w.id);
-
-        const workspaceIds = userWorkspaces.map(w => w.id);
-
-        // Fetch groups updated after 'since' that belong to any of this user's workspaces
-        let userGroups: any[] = [];
-        if (allUserWorkspaceIds.length > 0) {
-            userGroups = await db
-                .select()
-                .from(groups)
-                .where(
-                    since > 0
-                        ? and(inArray(groups.workspace_id, allUserWorkspaceIds), gt(groups.updated_at, sinceDate))
-                        : inArray(groups.workspace_id, allUserWorkspaceIds)
-                );
-        }
-
-        // We need ALL group IDs to scope tab queries; fetch them when filtering by since
-        let allGroupIds: string[];
-        if (since > 0 && allUserWorkspaceIds.length > 0) {
-            const allGroups = await db.select({ id: groups.id }).from(groups).where(inArray(groups.workspace_id, allUserWorkspaceIds));
-            allGroupIds = allGroups.map(g => g.id);
-        } else {
-            allGroupIds = userGroups.map(g => g.id);
-        }
-
-        // Fetch tabs updated after 'since' that belong to any of this user's groups
-        let userTabs: any[] = [];
-        if (allGroupIds.length > 0) {
-            userTabs = await db
-                .select()
-                .from(tabs)
-                .where(
-                    since > 0
-                        ? and(inArray(tabs.group_id, allGroupIds), gt(tabs.updated_at, sinceDate))
-                        : inArray(tabs.group_id, allGroupIds)
-                );
-        }
-
-        void workspaceIds; // used above; suppress unused warning
-
-        console.log(`[PULL_DELTA] Returning ${userWorkspaces.length} workspaces, ${userGroups.length} groups, ${userTabs.length} tabs`);
-
-        res.json({
-            changes: {
-                workspaces: userWorkspaces,
-                groups: userGroups,
-                tabs: userTabs
-            },
-            timestamp: Date.now()
-        });
-    } catch (error) {
-        console.error('[PULL_DELTA] Error:', error);
-        res.status(500).json({ error: 'Pull delta failed' });
-    }
+    const [userWorkspaces, userGroups, userTabs] = await Promise.all([
+        db.select().from(workspaces).where(and(canOpen(userId), newer(workspaces.updated_at))),
+        db.select(getTableColumns(groups)).from(groups).innerJoin(workspaces, eq(groups.workspace_id, workspaces.id))
+            .where(and(canOpen(userId), newer(groups.updated_at))),
+        db.select().from(tabs).where(and(eq(tabs.user_id, userId), newer(tabs.updated_at))),
+    ]);
+    res.json({
+        changes: { workspaces: userWorkspaces, groups: userGroups, tabs: userTabs },
+        timestamp: Date.now(),
+    });
 };

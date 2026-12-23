@@ -21,11 +21,14 @@ async function pickWindow(tabs: chrome.tabs.Tab[], windowId?: number): Promise<n
     return (tabs.find((t) => isTaskSpaceUrl(t.url)) ?? tabs[0])?.windowId;
 }
 
-/** Forget tabs that no longer exist, and close those whose saved entry was deleted, e.g. on another computer. */
-async function dropStaleLinks(open: Set<number | undefined>, saved: Record<EntityId, TabItem>): Promise<void> {
+/**
+ * Forget tabs that no longer exist, and close those whose saved entry was deleted, e.g. on another computer.
+ * Tabs in `closing` were just closed by the user: their event is waiting for us to finish and still needs the link.
+ */
+async function dropStaleLinks(open: Set<number | undefined>, closing: Set<number | undefined>, saved: Record<EntityId, TabItem>): Promise<void> {
     const { tabs, setAside } = await tabSession.read();
     for (const id of [...Object.keys(tabs), ...Object.keys(setAside)].map(Number)) {
-        if (!open.has(id)) await tabSession.forget(id);
+        if (!open.has(id) && !closing.has(id)) await tabSession.forget(id);
     }
     await putAway(Object.keys(tabs).map(Number).filter((id) => open.has(id) && !saved[tabs[id]]));
 }
@@ -50,7 +53,11 @@ async function showTab(chromeTabId: number): Promise<void> {
     if (tab?.windowId != null) await chrome.windows.update(tab.windowId, { focused: true });
 }
 
-async function switchGroup({ groupId, windowId }: FocusRequest, isLatest: () => boolean): Promise<{ success: boolean; error?: string }> {
+async function switchGroup(
+    { groupId, windowId }: FocusRequest,
+    isLatest: () => boolean,
+    openWhenAsked: Promise<chrome.tabs.Tab[]>,
+): Promise<{ success: boolean; error?: string }> {
     const sync = SyncManager.getInstance();
     await sync.push();
     const pulled = await sync.pull();
@@ -66,14 +73,16 @@ async function switchGroup({ groupId, windowId }: FocusRequest, isLatest: () => 
 
     const browserTabs = await chrome.tabs.query({});
     const targetWindow = await pickWindow(browserTabs, windowId);
-    await dropStaleLinks(new Set(browserTabs.map((t) => t.id)), state.tabs);
+    const before = new Set((await openWhenAsked).map((t) => t.id));
+    await dropStaleLinks(new Set(browserTabs.map((t) => t.id)), before, state.tabs);
 
     // Tabs we were not tracking belong to the group that was on screen; with none, this group takes them in.
+    // Tabs opened after the switch was asked for are already meant for this group.
     const { focusedGroupId } = await tabSession.read();
     const owner = focusedGroupId && state.groups[focusedGroupId] ? focusedGroupId : groupId;
     for (const tab of browserTabs) {
         // Leave unknown tabs in other windows alone
-        await adoptTab(tab, owner, { anyGroup: true, reconnectOnly: tab.windowId !== targetWindow });
+        await adoptTab(tab, before.has(tab.id) ? owner : groupId, { anyGroup: true, reconnectOnly: tab.windowId !== targetWindow });
     }
 
     state = await sync.getDerivedState();
@@ -84,7 +93,7 @@ async function switchGroup({ groupId, windowId }: FocusRequest, isLatest: () => 
     const toPutAway: number[] = [];
     for (const { chromeTabId, savedId } of links) {
         if (state.tabs[savedId]?.groupId === groupId) openByGroup.set(savedId, chromeTabId);
-        else if (!byId.get(chromeTabId)?.pinned) toPutAway.push(chromeTabId);
+        else if (byId.has(chromeTabId) && !byId.get(chromeTabId)!.pinned) toPutAway.push(chromeTabId);
     }
     await putAway(toPutAway);
 
@@ -99,8 +108,10 @@ async function switchGroup({ groupId, windowId }: FocusRequest, isLatest: () => 
         }
     }
 
-    // Match the tab strip to the saved order, after TaskSpace and pinned tabs.
-    const ordered = groupTabs.map((t) => openByGroup.get(t.id)).filter((id): id is number => id != null && !byId.get(id)?.pinned);
+    // Match the tab strip to the saved order, after TaskSpace and pinned tabs. One closed tab would fail the whole move.
+    const closed = new Set(links.map((l) => l.chromeTabId).filter((id) => !byId.has(id)));
+    const ordered = groupTabs.map((t) => openByGroup.get(t.id))
+        .filter((id): id is number => id != null && !closed.has(id) && !byId.get(id)?.pinned);
     if (ordered.length > 0) {
         await chrome.tabs.move(ordered, { windowId: targetWindow, index: -1 })
             .catch((err) => errorLogger.log(err as Error, { context: 'order_tabs' }));
@@ -127,10 +138,11 @@ export const tabControl = {
     async focusGroup(request: FocusRequest): Promise<{ success: boolean; error?: string }> {
         const turn = ++latestFocus;
         const isLatest = () => turn === latestFocus;
+        const openWhenAsked = chrome.tabs.query({});
         telemetry.track('focus_group_start', { groupId: request.groupId });
         return exclusive(async () => {
             await setActive(request.groupId);
-            return isLatest() ? switchGroup(request, isLatest) : { success: true };
+            return isLatest() ? switchGroup(request, isLatest, openWhenAsked) : { success: true };
         });
     },
 

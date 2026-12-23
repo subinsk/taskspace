@@ -2,10 +2,11 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
-import rateLimit from 'express-rate-limit';
 import { sql } from 'drizzle-orm';
 import { db } from './data/drizzle';
 import { config } from './config';
+import { errorHandler } from './api/errors';
+import { apiLimiter, authLimiter } from './api/middleware/limits';
 import { requestId } from './api/middleware/requestId';
 
 const app = express();
@@ -20,36 +21,24 @@ app.use(cors({
     credentials: true,
 }));
 
-// Rate Limiting (generous for app usage: workspaces, tree, active-context, etc.)
-const limiter = rateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes
-    max: config.rateLimitMax, // requests per 15 min per IP
-    standardHeaders: true,
-    legacyHeaders: false,
-});
-const authLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: config.authRateLimitMax,
-    skipSuccessfulRequests: true,
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: { error: 'Too many attempts. Please try again later.' },
-});
-
 // Request ID for tracing (use before morgan so logs include it)
 app.use(requestId);
 
 morgan.token('request-id', (req: express.Request & { id?: string }) => req.id ?? '-');
-app.use(morgan('[:request-id] :method :url :status :response-time ms - :res[content-length]'));
+// Whoever has the link can join, so it must not end up in the logs
+morgan.token('safe-url', (req: express.Request) => req.originalUrl.replace(/(\/invites\/)[^/?]+/, '$1…'));
+app.use(morgan('[:request-id] :method :safe-url :status :response-time ms - :res[content-length]'));
 
-app.use(express.json());
-app.use('/api', limiter); // Apply to API routes
+app.use(express.json({ limit: '1mb' })); // notes can be long
+app.use('/api', apiLimiter); // Apply to API routes
 
 import './config/passport'; // Init strategies
 import passport from 'passport';
 import workspaceRoutes from './api/routes/workspaceRoutes';
 import syncRoutes from './api/routes/syncRoutes';
 import userRoutes from './api/routes/userRoutes';
+import inviteRoutes from './api/routes/inviteRoutes';
+import searchRoutes from './api/routes/searchRoutes';
 import { authRoutes } from './api/routes/authRoutes';
 
 // Passport initialization
@@ -71,10 +60,14 @@ app.get('/health', async (_req, res) => {
     });
 });
 
-app.use(['/api/v1/auth/login', '/api/v1/auth/register'], authLimiter);
+app.use(['/api/v1/auth/login', '/api/v1/auth/register', '/api/v1/auth/reset-password'], authLimiter);
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/users', userRoutes);
 app.use('/api/v1/workspaces', workspaceRoutes);
 app.use('/api/v1/sync', syncRoutes);
+app.use('/api/v1/invites', inviteRoutes);
+app.use('/api/v1/search', searchRoutes);
+
+app.use(errorHandler);
 
 export default app;

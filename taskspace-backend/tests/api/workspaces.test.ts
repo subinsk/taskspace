@@ -3,70 +3,11 @@
  * and run `npm run db:create-tables` first. Test users are removed afterwards.
  */
 import { randomUUID } from 'crypto';
-import request from 'supertest';
-import { inArray } from 'drizzle-orm';
-import app from '../../src/app';
-import { db } from '../../src/data/drizzle';
-import { users } from '../../src/data/schema';
-import { googleAccount } from '../../src/config/passport';
+import { setUp, signUp, space } from './helpers';
 
-const created: string[] = [];
+setUp();
 
-async function signUp() {
-    const email = `api-${randomUUID()}@test.local`;
-    const res = await request(app).post('/api/v1/auth/register').send({ email, password: 'Passw0rd!x' }).expect(201);
-    created.push(res.body.user.id);
-    const call = (method: 'get' | 'post' | 'put' | 'patch' | 'delete', path: string, body?: object) =>
-        request(app)[method](`/api/v1${path}`).set('Authorization', `Bearer ${res.body.token}`).set('X-Client', 'TaskSpace-Extension').send(body);
-    const mutate = (type: string, entityId: string, payload: object, version = 0, intentId: string = randomUUID()) =>
-        call('post', '/sync/mutate', { mutations: [{ type, entityId, version, payload, intentId, timestamp: Date.now() }] });
-    return { email, call, mutate };
-}
-
-type User = Awaited<ReturnType<typeof signUp>>;
-
-async function space(user: User) {
-    const ws = (await user.call('post', '/workspaces', { title: 'Work' }).expect(201)).body;
-    const add = async (url: string, groupId = ws.defaultGroupId) => {
-        const id = randomUUID();
-        await user.mutate('ADD_TAB', id, { groupId, url, title: url }).expect(200);
-        return id;
-    };
-    const tabs = async (groupId = ws.defaultGroupId) => {
-        const tree = (await user.call('get', `/workspaces/${ws.id}/tree`).expect(200)).body;
-        return tree.groups.find((g: { id: string }) => g.id === groupId).tabs as { id: string; title: string; url: string; order_index: number }[];
-    };
-    return { id: ws.id as string, groupId: ws.defaultGroupId as string, add, tabs };
-}
-
-beforeAll(() => { jest.spyOn(console, 'log').mockImplementation(() => {}); });
-afterAll(async () => {
-    if (created.length > 0) await db.delete(users).where(inArray(users.id, created));
-    await (db.$client as { end(): Promise<void> }).end();
-});
-
-describe('accounts', () => {
-    it('signs in with the right password only, and refuses a taken email', async () => {
-        const { email } = await signUp();
-        await request(app).post('/api/v1/auth/login').send({ email, password: 'Passw0rd!x' }).expect(200);
-        await request(app).post('/api/v1/auth/login').send({ email, password: 'nope' }).expect(401);
-        await request(app).post('/api/v1/auth/register').send({ email, password: 'Passw0rd!x' }).expect(400);
-    });
-
-    it('does not join a Google sign-in to a password account, whose email was never verified', async () => {
-        const { email } = await signUp();
-        expect(await googleAccount({ id: randomUUID(), displayName: 'Owner', emails: [{ value: email, verified: true }] }))
-            .toEqual({ refused: expect.any(String) });
-    });
-
-    it('gives a returning Google user the same account', async () => {
-        const profile = { id: randomUUID(), displayName: 'G', emails: [{ value: `g-${randomUUID()}@test.local`, verified: true }] };
-        const [first, second] = [await googleAccount(profile), await googleAccount(profile)];
-        if (!('user' in first)) throw new Error('refused');
-        created.push(first.user.id);
-        expect(second).toEqual(first);
-    });
-
+describe('the Unsaved space', () => {
     it('gives simultaneous requests the same Unsaved space', async () => {
         const user = await signUp();
         const results = await Promise.all(Array.from({ length: 6 }, () => user.call('get', '/users/me/ungrouped-context')));

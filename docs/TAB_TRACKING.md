@@ -25,6 +25,8 @@ website ──postMessage──> content script ──> service worker ──> c
   inside itself: it would wait forever.
 - **Tabs we close are set aside first**, so their closing is not mistaken for the user removing them.
 - **A closing window is not a deletion.** Only closing a single tab removes it.
+- **A switch takes a moment, and people keep working.** Tabs opened after it was asked for belong to the new group, and
+  tabs closed meanwhile still count as removed.
 - **Reconnect before saving.** A tab that matches a saved entry which is not open is linked to it, not saved again.
 - **Syncing fetches everything** rather than only what changed, because deletions leave no trace to fetch.
 
@@ -32,6 +34,26 @@ website ──postMessage──> content script ──> service worker ──> c
 
 Both computers record to the same group. A change made on one is shown in the app on the other within about 10 seconds.
 Its browser tabs change the next time you switch to that group, so tabs never open or close while you are working.
+
+## Shared spaces
+
+Groups, saved links and notes are shared. Tabs are not: each saved tab belongs to one person (`tabs.user_id`), and the API
+only ever returns a person's own. So the extension needs no special handling. Two people can have the same group open with
+different tabs, and closing one affects only the person who closed it.
+
+When someone is removed from a space, their tabs there are deleted. Their browser closes them at the next group switch, as
+with any tab that was deleted elsewhere.
+
+## Tab history
+
+Closing a tab removes it from the group, so the API first records what was open
+([history.ts](../taskspace-backend/src/data/history.ts)). The first removal records the whole group. For an hour after
+that, removed tabs that are not in the record yet are added to it. Every closed tab is therefore in some record, without
+storing a full copy each time. The last 30 records per person and group are kept. Switching groups removes nothing, so it
+records nothing.
+
+Restoring adds the recorded tabs whose address is not in the group now. The app then asks the extension to show the group
+again, which opens them.
 
 ## When the server does not accept a change
 

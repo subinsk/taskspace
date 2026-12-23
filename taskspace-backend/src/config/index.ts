@@ -23,6 +23,8 @@ export const config = {
     rateLimitMax: parseInt(process.env.RATE_LIMIT_MAX || '3000', 10),
     /** Failed login and sign-up attempts per 15 min per IP, to slow down password guessing. */
     authRateLimitMax: parseInt(process.env.AUTH_RATE_LIMIT_MAX || '30', 10),
+    /** Requests that send an email, per 15 min per IP, so nobody can flood an inbox through us. */
+    emailRateLimitMax: parseInt(process.env.EMAIL_RATE_LIMIT_MAX || '20', 10),
     /** Reverse proxies in front of the server. Needed to see the visitor's own IP; must be 0 when there are none. */
     trustProxy: parseInt(process.env.TRUST_PROXY || (isProduction ? '1' : '0'), 10),
     jwtSecret: jwtSecretRaw,
@@ -32,6 +34,9 @@ export const config = {
         const url = process.env.FRONTEND_ORIGIN?.trim() || process.env.CORS_ORIGIN?.trim() || process.env.WEBSITE_URL?.trim() || 'http://localhost:3000';
         return isProduction ? url : true;
     })(),
+    // Optional email, e.g. smtps://user:password@smtp.example.com:465
+    smtpUrl: process.env.SMTP_URL?.trim() || '',
+    emailFrom: process.env.EMAIL_FROM?.trim() || 'TaskSpace <taskspace@localhost>',
     // Optional OAuth
     googleClientId: process.env.GOOGLE_CLIENT_ID || '',
     googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
@@ -39,6 +44,10 @@ export const config = {
 
 if (config.isProduction && (config.jwtSecret === 'dev-secret' || config.jwtSecret.length < 32)) {
     throw new Error('JWT_SECRET must be set and at least 32 characters in production');
+}
+
+if (config.isProduction && config.smtpUrl && !process.env.EMAIL_FROM?.trim()) {
+    throw new Error('EMAIL_FROM must be set when SMTP_URL is set');
 }
 
 export type Config = typeof config;

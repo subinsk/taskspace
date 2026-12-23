@@ -59,6 +59,7 @@ test('SWITCH-5 a group created in the app works immediately', async ({ space }) 
     await space.app.getByPlaceholder('Group name').fill('Gamma');
     await space.app.keyboard.press('Enter');
     await expect(space.app.getByRole('heading', { level: 1, name: 'Gamma' })).toBeVisible();
+    await space.extensionHeard();
     await space.open('/g1');
     await space.expectSaved('Gamma', ['/g1']);
 });
