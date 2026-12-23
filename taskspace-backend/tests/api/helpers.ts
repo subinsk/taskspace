@@ -8,7 +8,7 @@ import { users } from '../../src/data/schema';
 import { mailer } from '../../src/services/mail';
 
 export const created: string[] = [];
-export const PASSWORD = 'Passw0rd!x';
+export const PASSWORD = randomUUID();
 
 /** Emails "sent" during the tests. */
 export const outbox: { to: string; subject: string; text: string }[] = [];
