@@ -1,18 +1,4 @@
-import fs from 'node:fs';
-import { test, expect, Rig } from './fixtures';
-
-/** The same account in a second, separate browser. */
-async function secondDevice(first: Rig, use: (second: Rig) => Promise<void>) {
-    const second = new Rig(first.profile + '-second', first.site, true);
-    Object.assign(second, { token: first.token, user: first.user, workspaceId: first.workspaceId });
-    await second.launch();
-    try {
-        await use(second);
-    } finally {
-        await second.ctx.close().catch(() => {});
-        fs.rmSync(second.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    }
-}
+import { test, expect, withSecondBrowser } from './fixtures';
 
 test('DEVICE-1 a second computer gets the same tabs, and changes travel both ways', async ({ space }) => {
     await space.open('/a1');
@@ -20,7 +6,7 @@ test('DEVICE-1 a second computer gets the same tabs, and changes travel both way
     await space.expectSaved('Alpha', ['/a1', '/a2']);
     const alpha = (await space.tree()).groups.find((g) => g.title === 'Alpha')!.id;
 
-    await secondDevice(space, async (second) => {
+    await withSecondBrowser(space, 'same account', async (second) => {
         await second.openApp(`/app/workspaces/${space.workspaceId}/groups/${alpha}`);
         await second.expectOpen(['/a1', '/a2']);
         await second.settle(2000);

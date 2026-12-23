@@ -1,10 +1,9 @@
 import request from 'supertest';
-import jwt from 'jsonwebtoken';
 import app from '../../src/app';
 import { config } from '../../src/config';
-import { db } from '../../src/data/drizzle';
+import { setUp, signUp } from './helpers';
 
-afterAll(() => (db.$client as { end(): Promise<void> }).end());
+setUp();
 
 describe('Backend API', () => {
     it('GET /health returns status and db (200 or 503)', async () => {
@@ -31,7 +30,7 @@ describe('Backend API', () => {
     });
 
     it('POST /api/v1/sync/mutate when signed in but without X-Client returns 403', async () => {
-        const token = jwt.sign({ id: '00000000-0000-4000-8000-000000000000' }, config.jwtSecret);
+        const { token } = await signUp();
         const res = await request(app)
             .post('/api/v1/sync/mutate')
             .set('Authorization', `Bearer ${token}`)

@@ -1,27 +1,44 @@
-# Privacy Policy for Taskspace
+# Privacy Policy for TaskSpace
 
-**Last Updated: January 30, 2026**
+**Last Updated: December 24, 2026**
 
-Taskspace ("we", "our") respects your privacy. This policy explains how we handle your data.
+TaskSpace ("we", "our") saves your browser tabs so you can organise them and use them on several computers. This policy
+explains what is kept and who can see it.
 
-## 1. Data Collection
-We collect the following data solely for the purpose of syncing your workspace state across your devices:
-- **Tab Information**: Titles and URLs of tabs you explicitly organize into Taskspace.
-- **User Information**: Your email address (for authentication).
+## 1. What we store
+- **Account**: your name, email address and, if you sign in with Google, your Google account id and profile picture. If you
+  use a password, we store only a one-way hash of it.
+- **Tabs**: the title, address and icon of tabs that are open while you use TaskSpace. They are saved to the group you
+  have open, or to **Unsaved** if none is open.
+- **Tab history**: when you close tabs, a record of what was open in that group, so you can bring them back. We keep up to
+  30 records per group.
+- **Saved links and notes** that you add to a space, and the names of your spaces and groups.
+- **Invitations**: the email addresses you invite, until the invitation is accepted, cancelled or the space is deleted.
 
-## 2. Data Usage
-- **Syncing**: Your data is stored in our database to allow you to access your workspaces from multiple devices.
-- **No Tracking**: We do NOT track your browsing history, cookies, or activity outside of the tabs you explicitly add to the system.
-- **No Sale**: We never sell your data to third parties.
+Pinned tabs, Chrome's own pages and TaskSpace itself are never saved. Nothing is saved while you are signed out.
 
-## 3. Data Storage
-Your data is stored securely using industry-standard encryption. You can request deletion of your account and data at any time.
+## 2. Who can see it
+- Your tabs and tab history are private to you, also in shared spaces.
+- When you share a space, everyone in it can see and change its groups, saved links and notes. They also see the names and
+  email addresses of the people in the space.
+- An invitation link lets the first person who opens and accepts it join. The owner can cancel invitations and remove people.
+- We do not sell your data.
 
-## 4. Permissions
-- `tabs`: To save and restore your tabs.
-- `storage`: To store offline data locally on your device.
-- `activeTab`: To capture the current tab into a group.
-- `sidePanel`: To display the Taskspace interface.
+## 3. Email
+We send email only to confirm your address, to reset your password when asked, and to deliver invitations to a space.
+These emails go through an email delivery provider, which receives the address and the message.
+
+## 4. Deleting data
+- Closing a tab removes it from its group. It stays in that group's tab history until newer records replace it.
+- Deleting a group removes its tabs and tab history. Deleting a space also removes its saved links, notes and invitations,
+  for everyone in it.
+- Leaving a space, or being removed from it, deletes your tabs and tab history there.
+- To have your account and all its data deleted, contact us.
+
+## 5. Extension permissions
+- `tabs`: to save, open, close and arrange your tabs.
+- `storage`: to keep your sign-in and unsent changes on your computer.
+- `alarms`: to send changes regularly.
 
 ## Contact
-For questions, contact: support@taskspace.app
+The website's privacy page shows the contact address set in `NEXT_PUBLIC_SUPPORT_EMAIL`.

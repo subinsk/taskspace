@@ -35,6 +35,10 @@ DATABASE_URL="your-neon-connection-string" npm run db:create-tables
 ```
 It is safe to run again.
 
+### Updating an existing installation
+Run the same command again **before** you deploy a new version of the backend, and deploy right after it. It adds what is
+missing and keeps your data. The new backend does not work without it, and the old one cannot save new tabs after it.
+
 ---
 
 ## 2. Backend Deployment (Render)
@@ -68,17 +72,38 @@ Click **Advanced** → **Add Environment Variable** and add:
 | `JWT_SECRET` | At least 32 random characters (e.g., `openssl rand -base64 32`) |
 | `WEBSITE_URL` | Your website's address, without a trailing slash (add after website deployment) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional, for Google sign-in |
+| `SMTP_URL`, `EMAIL_FROM` | Optional, for sending email. See below |
 
 Render sets `PORT` itself. For Google sign-in, add `https://<your backend>/api/v1/auth/google/callback` as a redirect
 address in Google Cloud.
 
 Optional: `TRUST_PROXY` (default `1`; set it to the number of proxies in front of the server, or `0` for none),
-`RATE_LIMIT_MAX` (default `3000`) and `AUTH_RATE_LIMIT_MAX` (default `30` failed attempts), both per visitor per 15 minutes.
+`RATE_LIMIT_MAX` (default `3000`), `AUTH_RATE_LIMIT_MAX` (default `30` failed attempts) and `EMAIL_RATE_LIMIT_MAX`
+(default `20` requests that send an email), all per visitor per 15 minutes.
 
 > [!NOTE]
 > Run a single instance. Google sign-in codes and rate limits are kept in memory, so they are not shared between instances.
 
-### Step 5: Deploy
+### Step 5: Email (optional, recommended)
+TaskSpace sends email through any provider that offers SMTP. `SMTP_URL` holds the server and login, and `EMAIL_FROM` is the
+sender, e.g. `TaskSpace <hello@your-domain.com>`. Use `smtps://` for ports that start encrypted (465, 2465), otherwise
+`smtp://`. Write special characters in the password in URL form, e.g. `%40` for `@`.
+
+> [!WARNING]
+> Render's free plan blocks the usual email ports 25, 465 and 587. Choose a provider that also offers another port.
+
+For example, with [Resend](https://resend.com), after verifying your domain there:
+```ini
+SMTP_URL=smtps://resend:YOUR_API_KEY@smtp.resend.com:2465
+EMAIL_FROM=TaskSpace <hello@your-domain.com>
+```
+
+Without email, everything else works, but:
+- A forgotten password cannot be reset.
+- Email addresses cannot be confirmed, so Google sign-in is refused for an address that already has a password.
+- Invitations are not emailed. The owner copies the link from the **Share** window and sends it themselves.
+
+### Step 6: Deploy
 1. Click **Create Web Service**
 2. Wait for deployment (5-10 minutes)
 3. Copy your backend URL (e.g., `https://taskspace-backend.onrender.com`)
@@ -108,6 +133,7 @@ Add these environment variables:
 | Key | Value |
 |-----|-------|
 | `NEXT_PUBLIC_API_URL` | Your Render backend URL followed by `/api/v1` |
+| `NEXT_PUBLIC_SUPPORT_EMAIL` | Contact address shown on the privacy and terms pages. The Chrome Web Store expects one, so set it before you publish |
 
 ### Step 4: Deploy
 1. Click **Deploy**
@@ -201,6 +227,10 @@ buttons with its own page.
 - Check Render logs for errors
 - Verify environment variables are set correctly
 - Ensure database connection string is correct
+
+### Emails Do Not Arrive
+- Check the Render logs. A connection timeout usually means the port is blocked, see [Email](#step-5-email-optional-recommended)
+- Look in the spam folder, and check that your provider has verified the domain in `EMAIL_FROM`
 
 ### CORS Errors
 - Verify `WEBSITE_URL` in Render matches your Vercel URL exactly

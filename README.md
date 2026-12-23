@@ -3,6 +3,9 @@
 A tab manager for Chrome that works like Workona: every group remembers its own tabs, and switching group swaps the
 tabs in your browser.
 
+Spaces hold groups, saved links and notes. A space can be shared: links and notes are then for everyone, while tabs stay
+private to each person. Closed tabs can be brought back, and Ctrl+K searches everything.
+
 | Folder | What it is |
 |---|---|
 | `taskspace-website` | The app you see (Next.js). A git submodule |
@@ -40,7 +43,12 @@ JWT_SECRET=any-long-random-text
 # Only for "Sign in with Google":
 # GOOGLE_CLIENT_ID=
 # GOOGLE_CLIENT_SECRET=
+# Only to really send emails. Without it, they are printed in this terminal:
+# SMTP_URL=smtps://user:password@smtp.example.com:465
+# EMAIL_FROM=TaskSpace <hello@example.com>
 ```
+
+After pulling a new version, run `npm run db:create-tables` again. It adds what is missing and keeps your data.
 
 **2. Website, on port 3000:**
 

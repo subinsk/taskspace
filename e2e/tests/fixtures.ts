@@ -8,6 +8,7 @@ export { expect };
 
 const API = 'http://localhost:3001/api/v1';
 export const WEB = 'http://localhost:3000';
+const MAIL = 'http://localhost:8025';
 const EXT_DIR = path.resolve(process.env.EXT_DIR ?? path.join(__dirname, '../../taskspace-extension/dist'));
 
 type Tab = { id: string; title: string; url: string; order_index: number };
@@ -67,6 +68,25 @@ export class Rig {
         await this.app.goto(WEB + route);
     }
 
+    /** Links of this kind in the emails this user got, oldest first, e.g. mailedLinks('reset-password'). */
+    async mailedLinks(page: string): Promise<string[]> {
+        const mails: { text: string }[] = await (await fetch(`${MAIL}/?to=${encodeURIComponent(this.user.email)}`)).json();
+        return mails.flatMap((m) => m.text.match(new RegExp(`${WEB}/${page}\\S+`)) ?? []);
+    }
+
+    /** Wait for the nth email with such a link. */
+    async mailedLink(page: string, nth = 1): Promise<string> {
+        await expect.poll(async () => (await this.mailedLinks(page)).length, { message: `emails with a ${page} link` }).toBe(nth);
+        return (await this.mailedLinks(page))[nth - 1];
+    }
+
+    /** Let someone into a space, without the invitation screens. */
+    async share(other: Rig, workspaceId = this.workspaceId) {
+        const { link } = await this.api('POST', `/workspaces/${workspaceId}/invites`, { email: other.user.email });
+        await other.api('POST', `/invites/${link.split('/').pop()}/accept`);
+        other.workspaceId = workspaceId;
+    }
+
     async createSpace(title: string): Promise<{ id: string; groupId: string }> {
         const w = await this.api('POST', '/workspaces', { title });
         return { id: w.id, groupId: w.defaultGroupId };
@@ -82,6 +102,18 @@ export class Rig {
         await this.app.locator('aside a[href*="/groups/"]', { hasText: new RegExp(`^${title}$`) }).click();
         await this.app.waitForURL(/\/groups\//);
         await expect(this.app.getByRole('heading', { level: 1, name: title })).toBeVisible();
+        await this.extensionHeard();
+    }
+
+    /**
+     * Wait until the extension knows which group is on screen. The click takes a few milliseconds to reach it, and no
+     * person opens a tab before that. The switch itself is still running after this.
+     */
+    async extensionHeard() {
+        const groupId = this.app.url().split('/groups/')[1];
+        const w = await this.worker();
+        await expect.poll(() => w.evaluate(async () => (await (globalThis as any).chrome.storage.session.get('taskspace_tab_session'))
+            .taskspace_tab_session?.activeGroupId), { intervals: [20] }).toBe(groupId);
     }
 
     async open(p: string): Promise<Page> {
@@ -119,6 +151,19 @@ export class Rig {
     /** Assert something stays true, for "nothing extra happens" checks. */
     async settle(ms = 2500) {
         await new Promise((r) => setTimeout(r, ms));
+    }
+
+    /** The app left a page that no longer exists, and is not jumping back and forth. */
+    async expectLeft(id: string) {
+        await expect.poll(() => this.app.url(), { timeout: 25_000 }).not.toContain(id);
+        await this.settle(1500); // it may still move on to another space once
+        let moves = 0;
+        const count = () => { moves++; };
+        this.app.on('framenavigated', count);
+        await this.settle(4000);
+        this.app.off('framenavigated', count);
+        expect(moves, 'page changes while nobody does anything').toBe(0);
+        expect(this.app.url()).not.toContain(id);
     }
 
     /** Kill the extension service worker, as Chrome does after ~30s idle. */
@@ -167,3 +212,53 @@ export const test = base.extend<{ site: string; rig: Rig; space: Rig }>({
         await use(rig);
     },
 });
+
+/** Someone at another computer: the same account, or a new one. */
+export async function withSecondBrowser(first: Rig, who: 'same account' | 'new account' | 'signed out', use: (second: Rig) => Promise<void>) {
+    const second = new Rig(first.profile + '-second', first.site, true);
+    if (who === 'same account') Object.assign(second, { token: first.token, user: first.user, workspaceId: first.workspaceId });
+    if (who === 'new account') await second.register();
+    await second.launch();
+    try {
+        await use(second);
+    } finally {
+        await second.ctx.close().catch(() => {});
+        fs.rmSync(second.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
+}
+
+/** Another user who only talks to the API. */
+export async function person(near: Rig): Promise<Rig> {
+    const other = new Rig('', near.site, true);
+    await other.register();
+    return other;
+}
+
+/** A tab's row in the app. */
+export const row = (r: Rig, title: string) => r.app.locator('main [draggable=true]', { hasText: title });
+
+/** Choose something from a group's menu on the page. */
+export const menu = async (r: Rig, item: string) => {
+    await r.app.bringToFront();
+    await r.app.locator('main button[title=Options]').first().click();
+    await r.app.getByRole('button', { name: item, exact: true }).click();
+};
+
+/** Open the menu of a space or group in the sidebar, by the address it links to. */
+export const sidebarMenu = async (r: Rig, href: string) => {
+    await r.app.bringToFront();
+    const item = r.app.locator(`aside div:has(> a[href="${href}"])`);
+    await item.hover();
+    await item.locator('button[title="Space options"], button[title="Group options"]').click();
+};
+
+/** Open these pages in Alpha and wait until the app shows them. */
+export const seed = async (r: Rig, paths: string[]) => {
+    for (const p of paths) await r.open(p);
+    await r.expectSaved('Alpha', paths);
+    await r.app.reload();
+    for (const p of new Set(paths)) await expect(row(r, `Page ${p}`).first()).toBeVisible();
+};
+
+export const groupId = async (r: Rig, title: string, workspaceId = r.workspaceId) =>
+    (await r.tree(workspaceId)).groups.find((g) => g.title === title)!.id;

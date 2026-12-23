@@ -1,17 +1,4 @@
-import { test, expect, WEB, type Rig } from './fixtures';
-
-const row = (r: Rig, title: string) => r.app.locator('main [draggable=true]', { hasText: title });
-const menu = async (r: Rig, item: string) => {
-    await r.app.bringToFront();
-    await r.app.locator('main button[title=Options]').first().click();
-    await r.app.getByRole('button', { name: item, exact: true }).click();
-};
-const seed = async (r: Rig, paths: string[]) => {
-    for (const p of paths) await r.open(p);
-    await r.expectSaved('Alpha', paths);
-    await r.app.reload();
-    for (const p of new Set(paths)) await expect(row(r, `Page ${p}`).first()).toBeVisible();
-};
+import { test, expect, menu, row, seed } from './fixtures';
 
 test('MANAGE-1 a saved link that is closed opens once, without a duplicate entry', async ({ space }) => {
     await space.app.getByRole('button', { name: 'Add tab' }).click();

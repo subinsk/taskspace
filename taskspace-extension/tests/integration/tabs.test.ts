@@ -187,6 +187,31 @@ describe('switching', () => {
         expect(server.urls('B')).toEqual([url('b')]);
     });
 
+    it('saves a tab opened while the switch is still running to the new group, and keeps it open', async () => {
+        await enter('A');
+        browser.open(url('before')); // its event has not been handled yet when the switch is asked for
+        const switching = enter('B');
+        const late = await browser.open(url('late'));
+        await switching;
+        await settle();
+        expect(server.urls('A')).toEqual([url('before')]);
+        expect(server.urls('B')).toEqual([url('late')]);
+        expect(await chrome.tabs.get(late.id)).toMatchObject({ url: url('late') });
+    });
+
+    it('removes a tab closed while its group is being shown, instead of opening it again', async () => {
+        await enter('A');
+        const one = await browser.open(url('1'));
+        await browser.open(url('2'));
+        await settle();
+        const showing = enter('A'); // as after reloading the app
+        browser.close(one.id);
+        await showing;
+        await settle();
+        expect(server.urls('A')).toEqual([url('2')]);
+        expect((await chrome.tabs.query({})).filter((t) => t.url === url('1'))).toEqual([]);
+    });
+
     it('runs only the last of several quick switches', async () => {
         await enter('A');
         await browser.open(url('a'));

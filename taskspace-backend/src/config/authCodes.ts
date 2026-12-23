@@ -6,7 +6,7 @@ const TTL_MS = 5 * 60 * 1000;
 
 interface StoredAuth {
     token: string;
-    user: { id: string; email?: string; name?: string; avatar_url?: string };
+    user: { id: string; email?: string; name?: string | null; avatar_url?: string | null };
     expiresAt: number;
 }
 

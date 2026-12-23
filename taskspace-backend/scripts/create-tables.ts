@@ -1,12 +1,7 @@
-import { drizzle } from 'drizzle-orm/node-postgres';
-import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
-import * as schema from '../src/data/schema';
 import { connection } from '../src/data/connection';
 
 const pool = new Pool(connection);
-
-const db = drizzle(pool, { schema });
 
 async function main() {
     console.log('Testing database connection...');
@@ -101,6 +96,71 @@ async function main() {
             );
         `);
         console.log('✓ Created user_active_context table');
+
+        // Columns added after the first release. Safe on both new and existing databases
+        await pool.query(`
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMP;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS sessions_valid_from TIMESTAMP;
+
+            ALTER TABLE tabs ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES users(id) ON DELETE CASCADE;
+            UPDATE tabs SET user_id = workspaces.user_id
+                FROM groups JOIN workspaces ON workspaces.id = groups.workspace_id
+                WHERE groups.id = tabs.group_id AND tabs.user_id IS NULL;
+            ALTER TABLE tabs ALTER COLUMN user_id SET NOT NULL;
+            CREATE INDEX IF NOT EXISTS idx_tabs_user_id ON tabs(user_id);
+        `);
+        console.log('✓ Updated users and tabs tables');
+
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS workspace_members (
+                workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                created_at TIMESTAMP DEFAULT NOW(),
+                PRIMARY KEY (workspace_id, user_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_workspace_members_user_id ON workspace_members(user_id);
+
+            CREATE TABLE IF NOT EXISTS workspace_invites (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                email VARCHAR(255) NOT NULL,
+                token_hash VARCHAR(64) UNIQUE NOT NULL,
+                expires_at TIMESTAMP NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_workspace_invites_workspace_id ON workspace_invites(workspace_id);
+        `);
+        console.log('✓ Created sharing tables');
+
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS saved_links (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                title TEXT NOT NULL,
+                url TEXT NOT NULL,
+                favicon TEXT,
+                created_at TIMESTAMP DEFAULT NOW() NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_saved_links_workspace_id ON saved_links(workspace_id);
+
+            CREATE TABLE IF NOT EXISTS workspace_notes (
+                workspace_id UUID PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+                text TEXT NOT NULL,
+                version INTEGER NOT NULL
+            );
+        `);
+        console.log('✓ Created saved links and notes tables');
+
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS tab_sessions (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                group_id UUID NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+                user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                tabs JSONB NOT NULL,
+                started_at TIMESTAMP NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_tab_sessions_group_user ON tab_sessions(group_id, user_id, started_at);
+        `);
+        console.log('✓ Created tab history table');
 
         console.log('\n✅ All tables created successfully!');
 
