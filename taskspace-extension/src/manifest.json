@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "TaskSpace",
   "version": "1.0.0",
-  "description": "Give each project its own tabs. Switch project and its tabs open while the others close, still saved.",
+  "description": "Give each project its own tabs. Switch project and its tabs come back just as you left them.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -20,6 +20,24 @@
   "background": {
     "service_worker": "src/background/index.ts",
     "type": "module"
+  },
+  "commands": {
+    "search": {
+      "suggested_key": { "default": "Alt+S" },
+      "description": "Search, or pick a project"
+    },
+    "previous-group": {
+      "suggested_key": { "default": "Alt+A" },
+      "description": "Back to the previous group"
+    },
+    "new-space": {
+      "suggested_key": { "default": "Alt+N" },
+      "description": "New space"
+    },
+    "hide-group": {
+      "suggested_key": { "default": "Alt+W" },
+      "description": "Put this group's tabs away"
+    }
   },
   "action": {
     "default_icon": {

@@ -20,6 +20,14 @@ interface TabSessionData {
     activeGroupId: string | null;
     /** The group whose tabs are currently shown in the browser */
     focusedGroupId: string | null;
+    /** The group shown before that one */
+    previousGroupId: string | null;
+    /** Minimized window that holds the open tabs of groups that are not shown */
+    hiddenWindowId: number | null;
+    /** When a hidden tab was last looked at: Chrome tab id -> time. Moving tabs changes what Chrome itself says */
+    lastUsed: Record<number, number>;
+    /** Groups that have a window to themselves: group id -> Chrome window id */
+    ownWindows: Record<string, number>;
     /**
      * Tabs we are done with but that may still be open: a page can refuse to close, or belong to a previous account.
      * Chrome tab id -> saved tab id, or '' if it must never be saved.
@@ -29,7 +37,7 @@ interface TabSessionData {
     pendingFocus: FocusRequest | null;
 }
 
-const empty = (): TabSessionData => ({ tabs: {}, activeGroupId: null, focusedGroupId: null, setAside: {}, pendingFocus: null });
+const empty = (): TabSessionData => ({ tabs: {}, activeGroupId: null, focusedGroupId: null, previousGroupId: null, hiddenWindowId: null, lastUsed: {}, ownWindows: {}, setAside: {}, pendingFocus: null });
 
 let loaded: Promise<TabSessionData> | null = null;
 
@@ -72,6 +80,7 @@ export const tabSession = {
     forget: (chromeTabId: number) => update((d) => {
         delete d.tabs[chromeTabId];
         delete d.setAside[chromeTabId];
+        delete d.lastUsed[chromeTabId];
     }),
 
     unlinkSaved: (savedId: string) => update((d) => {
@@ -79,7 +88,21 @@ export const tabSession = {
     }),
 
     setActiveGroup: (groupId: string | null) => update((d) => { d.activeGroupId = groupId; }),
-    setFocusedGroup: (groupId: string | null) => update((d) => { d.focusedGroupId = groupId; }),
+    setFocusedGroup: (groupId: string | null) => update((d) => {
+        if (d.focusedGroupId && d.focusedGroupId !== groupId) d.previousGroupId = d.focusedGroupId;
+        d.focusedGroupId = groupId;
+    }),
+    noteLastUsed: (times: Record<number, number>) => update((d) => { Object.assign(d.lastUsed, times); }),
+    setHiddenWindow: (windowId: number | null) => update((d) => { d.hiddenWindowId = windowId; }),
+    setOwnWindow: (groupId: string, windowId: number) => update((d) => { d.ownWindows[groupId] = windowId; }),
+    /** From now on these are ordinary windows. */
+    clearOwnWindows: () => update((d) => { d.ownWindows = {}; }),
+
+    /** The window is gone. */
+    forgetWindow: (windowId: number) => update((d) => {
+        if (d.hiddenWindowId === windowId) d.hiddenWindowId = null;
+        for (const [groupId, id] of Object.entries(d.ownWindows)) if (id === windowId) delete d.ownWindows[groupId];
+    }),
     setPendingFocus: (request: FocusRequest | null) => update((d) => { d.pendingFocus = request; }),
 };
 

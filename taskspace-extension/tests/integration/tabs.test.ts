@@ -32,7 +32,7 @@ async function settle() {
 }
 
 async function enter(groupId: string) {
-    return ext.tabControl.focusGroup({ groupId });
+    return ext.tabControl.focusGroup({ groupId, windowId: 1 });
 }
 
 beforeEach(async () => {
@@ -159,7 +159,7 @@ describe('switching', () => {
         await browser.open(url('unrelated'), { windowId: 2 });
         await ext.tabControl.focusGroup({ groupId: 'A', windowId: 1 });
         await settle();
-        expect(browser.urls()).toEqual([url('a'), url('other-window'), url('unrelated')]);
+        expect(browser.urls().sort()).toEqual([url('a'), url('other-window'), url('unrelated')]);
         expect(server.urls('A')).toEqual([url('a'), url('other-window')]);
     });
 
@@ -244,6 +244,194 @@ describe('switching', () => {
         expect(browser.urls()).toEqual([]);
         await enter('A');
         expect(browser.urls()).toEqual([url('a')]);
+    });
+});
+
+describe('hidden tabs', () => {
+    const tabIn = async (address: string) => (await chrome.tabs.query({})).find((t) => t.url === address)!;
+
+    it('brings back the very same tabs instead of opening new ones', async () => {
+        await enter('A');
+        const one = await browser.open(url('1'));
+        const two = await browser.open(url('2'));
+        await enter('B');
+        expect(browser.urls()).toEqual([]);
+        expect(browser.hidden()).toEqual([url('1'), url('2')]);
+        await enter('A');
+        expect(browser.hidden()).toEqual([]);
+        expect((await tabIn(url('1'))).id).toBe(one.id);
+        expect((await tabIn(url('2'))).id).toBe(two.id);
+        await settle();
+        expect(server.urls('A')).toEqual([url('1'), url('2')]);
+    });
+
+    it('puts a tab it has to open in its saved place among those still open', async () => {
+        await enter('A');
+        await browser.open(url('1'));
+        await browser.open(url('3'));
+        await settle();
+        const [one, three] = [...server.db.tabs.values()];
+        server.db.tabs.set('two', { ...one, id: 'two', url: url('2'), order_index: 1 });
+        Object.assign(three, { order_index: 2 });
+        await enter('A');
+        expect(browser.urls()).toEqual([url('1'), url('2'), url('3')]);
+    });
+
+    it('uses one hidden window for all groups', async () => {
+        await enter('A');
+        await browser.open(url('a'));
+        await enter('B');
+        await browser.open(url('b'));
+        await enter('A');
+        await browser.open(url('a2'));
+        await enter('B');
+        expect([...browser.windows.values()].filter((w) => w.state === 'minimized')).toHaveLength(1);
+        expect(browser.urls()).toEqual([url('b')]);
+    });
+
+    it('shows the address another computer saved while the tab was hidden', async () => {
+        await enter('A');
+        const tab = await browser.open(url('old'));
+        await enter('B');
+        await settle();
+        Object.assign([...server.db.tabs.values()][0], { url: url('new'), version: 2 });
+        await enter('A');
+        expect(await chrome.tabs.get(tab.id)).toMatchObject({ url: url('new') });
+        await settle();
+        expect(server.urls('A')).toEqual([url('new')]);
+    });
+
+    it('closes a hidden tab that was deleted on another computer', async () => {
+        await enter('A');
+        await browser.open(url('a'));
+        await enter('B');
+        await settle();
+        server.db.tabs.clear();
+        await enter('B');
+        expect(browser.hidden()).toEqual([]);
+    });
+
+    it('keeps going when the hidden window was closed', async () => {
+        await enter('A');
+        await browser.open(url('a'));
+        await enter('B');
+        await browser.open(url('b'));
+        await settle();
+        await chrome.windows.remove([...browser.windows.values()].find((w) => w.state === 'minimized')!.id);
+        await settle();
+        expect(server.urls('A')).toEqual([url('a')]);
+        await enter('A');
+        expect(browser.urls()).toEqual([url('a')]);
+        expect(browser.hidden()).toEqual([url('b')]);
+    });
+
+    it('closes the hidden window with the last one in sight, and keeps its tabs saved', async () => {
+        await enter('A');
+        await browser.open(url('a'));
+        await enter('B');
+        await browser.open(url('b'));
+        await settle();
+        await chrome.windows.remove(2);
+        await ext.tabControl.windowClosed(2);
+        expect(browser.hidden()).toEqual([url('a')]);
+        await chrome.windows.remove(1);
+        await ext.tabControl.windowClosed(1);
+        await settle();
+        expect(browser.windows.size).toBe(0);
+        expect(server.urls('A')).toEqual([url('a')]);
+        expect(server.urls('B')).toEqual([url('b')]);
+    });
+
+    it('does not leave hidden tabs of one account to the next', async () => {
+        await enter('A');
+        await browser.open(url('first-user'));
+        await enter('B');
+        await settle();
+        await ext.setAuth(undefined);
+        await ext.setAuth('other', { id: 'user-2' });
+        expect(browser.hidden()).toEqual([]);
+    });
+
+    it('shows a hidden tab where it was asked for', async () => {
+        await enter('A');
+        const tab = await browser.open(url('a'));
+        await enter('B');
+        const { tabs } = await ext.tabSession.read();
+        await ext.tabControl.openOrFocus(url('a'), tabs[tab.id], 1);
+        expect(await chrome.tabs.get(tab.id)).toMatchObject({ windowId: 1, active: true });
+    });
+
+    it('shows the last used tab of the group when the one on screen is hidden', async () => {
+        await browser.open('http://localhost:3000/app', { pinned: true });
+        await enter('A');
+        await browser.open(url('a1'), { lastAccessed: 1 });
+        const recent = await browser.open(url('a2'), { lastAccessed: 5 });
+        await browser.open(url('a3'), { lastAccessed: 2 });
+        await enter('B');
+        await browser.open(url('b'), { active: true });
+        await enter('A');
+        expect(await chrome.tabs.get(recent.id)).toMatchObject({ active: true });
+    });
+
+    it('hides the group on screen without showing another', async () => {
+        await enter('A');
+        await browser.open(url('a'));
+        await ext.tabControl.hideGroup();
+        expect(browser.urls()).toEqual([]);
+        expect((await ext.tabSession.read()).previousGroupId).toBe('A');
+        await settle();
+        expect(server.urls('A')).toEqual([url('a')]);
+    });
+});
+
+describe('a window for one group', () => {
+    const own = async (groupId: string) => (await ext.tabSession.read()).ownWindows[groupId];
+
+    it('moves its tabs there and leaves the group on screen alone', async () => {
+        await enter('A');
+        await browser.open(url('a'));
+        await enter('B');
+        await browser.open(url('b'));
+        await ext.tabControl.openInOwnWindow('A');
+        expect(browser.urls(await own('A'))).toEqual([url('a')]);
+        expect(browser.urls(1)).toEqual([url('b')]);
+        await browser.open(url('b2'));
+        await browser.open(url('a2'), { windowId: await own('A') });
+        await settle();
+        expect(server.urls('A')).toEqual([url('a'), url('a2')]);
+        expect(server.urls('B')).toEqual([url('b'), url('b2')]);
+    });
+
+    it('stays while other groups are switched, and comes forward when chosen', async () => {
+        await enter('A');
+        await browser.open(url('a'));
+        await ext.tabControl.openInOwnWindow('A');
+        await enter('B');
+        await browser.open(url('b'));
+        expect(browser.urls(await own('A'))).toEqual([url('a')]);
+        const update = vi.mocked(chrome.windows.update);
+        update.mockClear();
+        await enter('A');
+        expect(update).toHaveBeenCalledWith(await own('A'), { focused: true });
+        expect(browser.urls(await own('A'))).toEqual([url('a')]);
+        expect(browser.hidden()).toEqual([url('b')]);
+        update.mockClear();
+        await enter('A'); // as after reloading the app
+        expect(update).not.toHaveBeenCalledWith(await own('A'), { focused: true });
+    });
+
+    it('goes back to normal once the window is closed', async () => {
+        await enter('A');
+        await browser.open(url('a'));
+        await enter('B');
+        await ext.tabControl.openInOwnWindow('A');
+        const id = await own('A');
+        await chrome.windows.remove(id);
+        await ext.tabControl.windowClosed(id);
+        await settle();
+        expect(server.urls('A')).toEqual([url('a')]);
+        await enter('A');
+        expect(browser.urls(1)).toEqual([url('a')]);
     });
 });
 

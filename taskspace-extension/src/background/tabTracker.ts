@@ -65,22 +65,24 @@ export async function adoptTab(
 }
 
 async function trackNewTab(tab: chrome.tabs.Tab): Promise<void> {
-    const { activeGroupId } = await tabSession.read();
-    if (!activeGroupId || !savableUrl(tab)) return;
+    const { activeGroupId, ownWindows } = await tabSession.read();
+    const ofWindow = Object.keys(ownWindows).find((id) => ownWindows[id] === tab.windowId);
+    const groupId = ofWindow ?? activeGroupId;
+    if (!groupId || !savableUrl(tab)) return;
 
     const sync = SyncManager.getInstance();
-    if (!(await sync.getDerivedState()).groups[activeGroupId]) {
+    if (!(await sync.getDerivedState()).groups[groupId]) {
         // Groups are created on the website, so the first we hear of a new one may be here.
         const pulled = await sync.pull();
-        if (!(await sync.getDerivedState()).groups[activeGroupId]) {
-            if (pulled) await tabSession.setActiveGroup(null); // deleted, not just unreachable
+        if (!(await sync.getDerivedState()).groups[groupId]) {
+            if (pulled && !ofWindow) await tabSession.setActiveGroup(null); // deleted, not just unreachable
             return;
         }
     }
 
     // A tab opened from a link inside TaskSpace may belong to a group other than the active one.
     const opener = tab.openerTabId ? await chrome.tabs.get(tab.openerTabId).catch(() => null) : null;
-    await adoptTab(tab, activeGroupId, { anyGroup: isTaskSpaceUrl(opener?.url) });
+    await adoptTab(tab, groupId, { anyGroup: isTaskSpaceUrl(opener?.url) });
 }
 
 async function updateSavedTab(tab: chrome.tabs.Tab, savedId: string): Promise<void> {

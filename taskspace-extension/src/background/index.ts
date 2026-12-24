@@ -5,6 +5,8 @@ import { SyncManager } from './sync/syncManager';
 import { MigrationManager } from './migrations';
 import { tabTracker } from './tabTracker';
 import { tabSession } from './tabSession';
+import { runShortcut } from './shortcuts';
+import { showTaskSpace } from './taskspaceTab';
 import { ApiClient } from './api/client';
 import { setAuth } from './auth';
 import { CONFIG } from '../shared/constants';
@@ -19,18 +21,6 @@ chrome.runtime.onInstalled.addListener(async (details: chrome.runtime.InstalledD
     if (details.reason === 'install') await welcome();
     await SyncManager.getInstance().init();
 });
-
-/** Bring the pinned TaskSpace tab to the front, opening it if needed. Returns its window. */
-async function showTaskSpace(): Promise<number | undefined> {
-    const existing = (await chrome.tabs.query({})).find((tab) => isTaskSpaceUrl(tab.url || tab.pendingUrl));
-    if (existing?.id != null) {
-        await chrome.tabs.update(existing.id, { active: true, pinned: true });
-        await chrome.windows.update(existing.windowId, { focused: true });
-        return existing.windowId;
-    }
-    const created = await chrome.tabs.create({ url: CONFIG.WEBSITE_LOGIN_URL, pinned: true, index: 0, active: true });
-    return created.windowId;
-}
 
 /** First run: bring the user to sign-in. TaskSpace pages that were already open cannot reach us until they load again. */
 async function welcome(): Promise<void> {
@@ -60,13 +50,21 @@ chrome.action.onClicked.addListener(() => {
     showTaskSpace().catch((e) => console.warn('Could not open TaskSpace:', e));
 });
 
+chrome.commands.onCommand.addListener((command) => {
+    runShortcut(command).catch((e) => console.warn('Shortcut failed:', e));
+});
+
+chrome.windows.onRemoved.addListener((windowId) => {
+    tabControl.windowClosed(windowId).catch((e) => console.warn('Could not tidy up after a window closed:', e));
+});
+
 // Message Listener
 chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendResponse) => {
     (async () => {
         try {
             switch (message.type) {
                 case MessageType.FOCUS_GROUP: {
-                    // Explicit focus: put other groups' tabs away and reopen this group's tabs
+                    // Explicit focus: hide other groups' tabs and show this group's tabs
                     const groupId = message.payload?.groupId;
                     if (!groupId) {
                         sendResponse({ success: false });
@@ -75,6 +73,9 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
                     sendResponse(await tabControl.focusGroup({ groupId, windowId: sender.tab?.windowId }));
                     break;
                 }
+                case MessageType.OPEN_IN_OWN_WINDOW:
+                    sendResponse(await tabControl.openInOwnWindow(message.payload.groupId));
+                    break;
                 case MessageType.SET_ACTIVE_GROUP:
                     // Lightweight: only changes where new tabs are saved, no tab close/reopen
                     await tabControl.setActiveGroup(message.payload?.groupId ?? null);
@@ -98,9 +99,9 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
                     break;
                 case MessageType.GET_OPEN_TABS: {
                     const tabs = await chrome.tabs.query({});
-                    const { tabs: links } = await tabSession.read();
+                    const { tabs: links, hiddenWindowId } = await tabSession.read();
                     sendResponse({
-                        tabs: tabs.map((t) => ({
+                        tabs: tabs.filter((t) => t.windowId !== hiddenWindowId).map((t) => ({
                             id: t.id,
                             title: t.title,
                             url: t.url,

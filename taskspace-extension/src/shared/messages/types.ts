@@ -1,9 +1,13 @@
 import type { AppState, EntityId } from '../models/types';
 
 export const MessageType = {
-    /** Close/reopen tabs for the group (Workona-style) — explicit user action only */
+    /** Hide other groups' tabs and show this group's — explicit user action only */
     FOCUS_GROUP: 'FOCUS_GROUP',
-    /** Only update activeGroupId for tab tracking — no tab close/reopen */
+    /** Give a group a window to itself */
+    OPEN_IN_OWN_WINDOW: 'OPEN_IN_OWN_WINDOW',
+    /** Background → content: take the app to a page */
+    GO_TO: 'GO_TO',
+    /** Only update activeGroupId for tab tracking — no tabs shown or hidden */
     SET_ACTIVE_GROUP: 'SET_ACTIVE_GROUP',
     OPEN_OR_FOCUS_TAB: 'OPEN_OR_FOCUS_TAB',
     CREATE_WORKSPACE: 'CREATE_WORKSPACE',
@@ -33,6 +37,11 @@ export interface FocusGroupMessage extends BaseMessage {
     payload: {
         groupId: EntityId | null;
     };
+}
+
+export interface OpenInOwnWindowMessage extends BaseMessage {
+    type: typeof MessageType.OPEN_IN_OWN_WINDOW;
+    payload: { groupId: EntityId };
 }
 
 export interface SetActiveGroupMessage extends BaseMessage {
@@ -99,6 +108,7 @@ export type ExtensionMessage =
     | RefreshMessage
     | SetAuthTokenMessage
     | FocusGroupMessage
+    | OpenInOwnWindowMessage
     | SetActiveGroupMessage
     | OpenOrFocusTabMessage
     | StateUpdatedMessage

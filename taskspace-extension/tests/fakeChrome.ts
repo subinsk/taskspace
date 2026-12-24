@@ -21,10 +21,12 @@ function storageArea() {
 export function installFakeChrome() {
     let nextId = 100;
     const tabs = new Map<number, any>();
+    const windows = new Map<number, any>([[1, { id: 1, state: 'normal', focused: true }], [2, { id: 2, state: 'normal' }]]);
+    const windowRemoved = event();
     const events = { onCreated: event(), onUpdated: event(), onRemoved: event(), onReplaced: event() };
 
     const create = async (props: any) => {
-        const tab = { id: nextId++, windowId: props.windowId ?? 1, index: tabs.size, pinned: !!props.pinned, active: !!props.active, title: props.url, url: props.url };
+        const tab = { lastAccessed: props.lastAccessed, id: nextId++, windowId: props.windowId ?? 1, index: tabs.size, pinned: !!props.pinned, active: !!props.active, title: props.url, url: props.url };
         tabs.set(tab.id, tab);
         events.onCreated.fire({ ...tab });
         return { ...tab };
@@ -34,21 +36,60 @@ export function installFakeChrome() {
         events.onRemoved.fire(id, { isWindowClosing, windowId: 1 });
     };
 
+    /** Chrome closes a window when its last tab leaves. Windows 1 and 2 stay: think of a TaskSpace tab in them. */
+    const dropIfEmpty = (windowId: number) => {
+        if (windowId <= 2 || [...tabs.values()].some((t) => t.windowId === windowId) || !windows.delete(windowId)) return;
+        windowRemoved.fire(windowId);
+    };
+    const move = async (ids: number | number[], { windowId }: any) => {
+        for (const id of [ids].flat()) {
+            const tab = tabs.get(id);
+            if (!tab) throw new Error(`No tab with id: ${id}`);
+            if (windowId != null && !windows.has(windowId)) throw new Error(`No window with id: ${windowId}`);
+            const from = tab.windowId;
+            tabs.delete(id);
+            tabs.set(id, { ...tab, windowId: windowId ?? from, lastAccessed: Date.now() - id }); // to the end, and Chrome counts it as looked at
+            if (from !== tabs.get(id).windowId) dropIfEmpty(from);
+        }
+    };
+    const needWindow = (id: number) => {
+        if (!windows.has(id)) throw new Error(`No window with id: ${id}`);
+        return windows.get(id);
+    };
+
     const chrome = {
         runtime: { id: 'test' , sendMessage: vi.fn(async () => {}) },
         alarms: { create: vi.fn(), onAlarm: event() },
         storage: { local: storageArea(), session: storageArea() },
-        windows: { update: vi.fn(async () => {}) },
+        windows: {
+            onRemoved: windowRemoved,
+            create: async ({ tabId, state = 'normal' }: any) => {
+                const win = { id: nextId++, state };
+                windows.set(win.id, win);
+                if (tabId != null) await move(tabId, { windowId: win.id });
+                else await create({ url: 'chrome://newtab/', windowId: win.id, active: true });
+                return { ...win, tabs: [...tabs.values()].filter((t) => t.windowId === win.id) };
+            },
+            get: async (id: number) => ({ ...needWindow(id) }),
+            getAll: async () => [...windows.values()].map((w) => ({ ...w })),
+            update: vi.fn(async (id: number, props: any) => ({ ...Object.assign(needWindow(id), props) })),
+            remove: async (id: number) => {
+                needWindow(id);
+                for (const t of [...tabs.values()]) if (t.windowId === id) close(t.id, true);
+                windows.delete(id);
+                windowRemoved.fire(id);
+            },
+        },
         tabs: {
             ...events,
             create,
-            query: async () => [...tabs.values()].map((t) => ({ ...t })),
+            query: async ({ windowId }: any = {}) => [...tabs.values()].filter((t) => windowId == null || t.windowId === windowId).map((t) => ({ ...t })),
             get: async (id: number) => {
                 if (!tabs.has(id)) throw new Error(`No tab with id: ${id}`);
                 return { ...tabs.get(id) };
             },
             remove: async (ids: number | number[]) => { for (const id of [ids].flat()) close(id); },
-            move: async () => {},
+            move,
             update: async (id: number, props: any) => Object.assign(tabs.get(id), props),
         },
     };
@@ -62,6 +103,10 @@ export function installFakeChrome() {
             events.onUpdated.fire(id, { url }, tabs.get(id));
             events.onUpdated.fire(id, { title }, tabs.get(id));
         },
-        urls: () => [...tabs.values()].map((t) => t.url),
+        /** Tabs in sight, optionally of one window */
+        urls: (windowId?: number) => [...tabs.values()]
+            .filter((t) => windows.get(t.windowId)?.state !== 'minimized' && (windowId == null || t.windowId === windowId)).map((t) => t.url),
+        hidden: () => [...tabs.values()].filter((t) => windows.get(t.windowId)?.state === 'minimized').map((t) => t.url),
+        windows,
     };
 }

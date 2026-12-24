@@ -7,7 +7,7 @@ What TaskSpace promises, how each promise is tested, and what still needs a pers
 TaskSpace follows Workona's model:
 
 1. A group **is** its open tabs. Open a tab and it is saved. Close it and it is removed.
-2. Switching group swaps the tabs: the old group's tabs close and the new group's tabs open.
+2. Switching group swaps the tabs: the old group's tabs are hidden and the new group's tabs come back as they were left.
 3. Closing a window, quitting Chrome or losing the network never loses tabs.
 4. No duplicates, ever: not in the browser and not in the saved list.
 5. Pinned tabs, TaskSpace itself and Chrome's internal pages are never touched or saved.
@@ -89,6 +89,19 @@ tabs the API says are saved.
 | PERSIST-2 | Closing a window keeps its tabs saved |
 | PERSIST-3 | Restarting the browser restores the last group (the startup event is simulated, see M-1) |
 | PERSIST-4 | With "Continue where you left off", the tabs Chrome reopens itself are not duplicated (startup event simulated) |
+| PERSIST-5 | Hidden tabs that Chrome reopens after a restart are hidden again, not duplicated (startup event simulated) |
+
+### Hidden tabs, windows and shortcuts
+| ID | Check |
+|---|---|
+| HIDE-1 | A page comes back exactly as it was left: not loaded again, same text and scroll position |
+| HIDE-2 | Closing the last window in sight closes the hidden one too, and nothing is lost |
+| HIDE-3 | A group can have its own window, and each window saves to its own group |
+| KEYS-1 | The shortcut for the previous group works from any page, and shows the tab used last |
+| KEYS-2 | The search shortcut offers the groups used last; Enter opens the first |
+| KEYS-3 | A group can be put away, and new tabs then go to Unsaved |
+| KEYS-4 | Shortcuts open TaskSpace when it is not open |
+| KEYS-5 | Chrome accepts the suggested keys |
 
 ### Several computers
 | ID | Check |
@@ -180,7 +193,7 @@ These are too slow or too hard to trigger in a real browser.
 | M-1 | Load the packaged extension in normal Chrome, open 3 tabs in a group, quit Chrome, start it again | The group's 3 tabs are open, once each. Repeat with "Continue where you left off" switched on |
 | M-2 | Sign in with Google on the live site | You land in the app and new tabs are saved. An email that already has a password is refused with a message, unless that address was confirmed |
 | M-3 | Install a production build (see [DEPLOYMENT.md](DEPLOYMENT.md)), then browse in a group on the live site | Tabs appear in the app |
-| M-4 | Type into a form on a page that asks "Leave site?", then switch group and choose to stay | The page stays open, and is still saved in its original group |
+| M-4 | On a normal page press Alt+S, Alt+A, Alt+N and Alt+W | Search opens, the previous group comes back, the space name is asked, the tabs are put away |
 | M-5 | On the live site, use **Forgot password?** with your own address | The email arrives, not in spam, and its link opens the live site |
 
 ## Release checklist
