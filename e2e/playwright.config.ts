@@ -5,17 +5,20 @@ import { defineConfig } from '@playwright/test';
  * The extension is hardcoded to localhost:3000 (website) and localhost:3001 (API), so those ports are fixed.
  * Set E2E_REUSE=1 to run against servers you already started (test users are created in that database). The API must
  * then have been started with the env values below.
+ * Set E2E_WEBSITE_URL and E2E_API_URL to test a live site: see docs/TEST_PLAN.md.
  */
 const reuse = process.env.E2E_REUSE === '1';
+const live = !!process.env.E2E_WEBSITE_URL;
 
 export default defineConfig({
     testDir: './tests',
-    timeout: 60_000,
-    expect: { timeout: 12_000 },
+    timeout: live ? 120_000 : 60_000,
+    expect: { timeout: live ? 25_000 : 12_000 },
+    grepInvert: live ? /@email/ : undefined, // there is no stand-in mail server to read
     fullyParallel: true,
     workers: process.env.CI ? 2 : 4,
     reporter: [['list'], ['html', { open: 'never' }]],
-    webServer: [
+    webServer: live ? undefined : [
         {
             command: 'node mail-catcher.mjs',
             url: 'http://localhost:8025',

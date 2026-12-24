@@ -33,7 +33,11 @@ cd taskspace-backend
 npm install
 DATABASE_URL="your-neon-connection-string" npm run db:create-tables
 ```
-It is safe to run again.
+It is safe to run again. Use the direct address, without `-pooler` in it.
+
+With the [Neon CLI](https://neon.com/docs/cli/install.md), `neon link` and then `neon env pull` in `taskspace-backend` save the
+addresses in `.env.local`, which git ignores. The app does not read that file by itself, so tests can never reach the live
+database by accident.
 
 ### Updating an existing installation
 Run the same command again **before** you deploy a new version of the backend, and deploy right after it. It adds what is
@@ -68,6 +72,8 @@ Click **Advanced** → **Add Environment Variable** and add:
 | Key | Value |
 |-----|-------|
 | `NODE_ENV` | `production` |
+| `NODE_VERSION` | `22` |
+| `TRUST_PROXY` | `3`, the number of proxies Render has in front of the server. Without it, visitors share one request limit |
 | `DATABASE_URL` | Your Neon connection string |
 | `JWT_SECRET` | At least 32 random characters (e.g., `openssl rand -base64 32`) |
 | `WEBSITE_URL` | Your website's address, without a trailing slash (add after website deployment) |
@@ -77,8 +83,10 @@ Click **Advanced** → **Add Environment Variable** and add:
 Render sets `PORT` itself. For Google sign-in, add `https://<your backend>/api/v1/auth/google/callback` as a redirect
 address in Google Cloud.
 
-Optional: `TRUST_PROXY` (default `1`; set it to the number of proxies in front of the server, or `0` for none),
-`RATE_LIMIT_MAX` (default `3000`), `AUTH_RATE_LIMIT_MAX` (default `30` failed attempts) and `EMAIL_RATE_LIMIT_MAX`
+On another host, set `TRUST_PROXY` to its number of proxies (default `1`, or `0` for none). To check it, send requests with a
+made-up `X-Forwarded-For` header: the right value is the highest one where `RateLimit-Remaining` keeps counting down.
+
+Optional: `RATE_LIMIT_MAX` (default `3000`), `AUTH_RATE_LIMIT_MAX` (default `30` failed attempts) and `EMAIL_RATE_LIMIT_MAX`
 (default `20` requests that send an email), all per visitor per 15 minutes.
 
 > [!NOTE]
@@ -122,7 +130,7 @@ Without email, everything else works, but:
 4. Select the `taskspace-website` repository
 
 ### Step 2: Configure Project
-- **Framework Preset**: `Next.js`
+- **Framework Preset**: `Next.js` (set in `vercel.json`)
 - **Build Command**: `npm run build` (auto-detected)
 - **Output Directory**: `.next` (auto-detected)
 - **Install Command**: `npm install` (auto-detected)
@@ -134,11 +142,12 @@ Add these environment variables:
 |-----|-------|
 | `NEXT_PUBLIC_API_URL` | Your Render backend URL followed by `/api/v1` |
 | `NEXT_PUBLIC_SUPPORT_EMAIL` | Contact address shown on the privacy and terms pages. The Chrome Web Store expects one, so set it before you publish |
+| `NEXT_PUBLIC_GOOGLE_SIGN_IN` | `1` to show the Google sign-in buttons. Only after the backend has its Google settings |
 
 ### Step 4: Deploy
 1. Click **Deploy**
 2. Wait for deployment (2-5 minutes)
-3. Copy your website URL (e.g., `https://taskspace.vercel.app`)
+3. Copy your website URL (e.g., `https://your-site.vercel.app`)
 
 ### Step 5: Tell the backend about the website
 1. Go back to Render dashboard

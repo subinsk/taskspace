@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, WEB } from './fixtures';
 
 test('SEC-1 other websites cannot read or control the browser through the extension', async ({ space }) => {
     await space.open('/private');
@@ -18,7 +18,7 @@ test('SEC-1 other websites cannot read or control the browser through the extens
 test('SEC-2 the extension icon focuses the open app instead of opening another', async ({ space }) => {
     await space.open('/a1');
     const w = await space.worker();
-    const count = () => space.ctx.pages().filter((p) => p.url().startsWith('http://localhost:3000')).length;
+    const count = () => space.ctx.pages().filter((p) => p.url().startsWith(WEB)).length;
     expect(count()).toBe(1);
     await w.evaluate(() => (globalThis as any).chrome.action.onClicked.dispatch({}));
     await space.settle(2000);
