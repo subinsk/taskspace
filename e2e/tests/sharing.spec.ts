@@ -1,4 +1,4 @@
-import { test, expect, groupId, person, row, sidebarMenu, withSecondBrowser, type Rig } from './fixtures';
+import { test, expect, groupId, person, row, sidebarMenu, withSecondBrowser, WEB, type Rig } from './fixtures';
 
 const share = async (r: Rig) => {
     await sidebarMenu(r, `/app/workspaces/${r.workspaceId}`);
@@ -38,7 +38,7 @@ test('SHARE-1 someone new can sign up through an invitation and join, once per l
     expect((await space.api('GET', `/workspaces/${space.workspaceId}/members`)).members.map((m: { name: string }) => m.name)).toEqual(['E2E User', 'Friend']);
 });
 
-test('SHARE-2 invitations are emailed once the inviter has confirmed their own address', async ({ rig }) => {
+test('SHARE-2 invitations are emailed once the inviter has confirmed their own address', { tag: '@email' }, async ({ rig }) => {
     const [friend, stranger] = [await person(rig), await person(rig)];
     const { id } = await rig.createSpace('Work');
     const invite = (to: Rig) => rig.api('POST', `/workspaces/${id}/invites`, { email: to.user.email });
@@ -128,7 +128,7 @@ test('SHARE-5 removing someone takes away the space and closes its tabs, for the
 
         await expect(friend.tree()).rejects.toThrow(/-> 404/);
         await friend.expectLeft(space.workspaceId);
-        await friend.app.goto(`http://localhost:3000/app/workspaces/${own.id}/groups/${own.groupId}`);
+        await friend.app.goto(`${WEB}/app/workspaces/${own.id}/groups/${own.groupId}`);
         await friend.expectOpen([]);
         await friend.settle();
         expect(await friend.saved('Untitled', own.id)).toEqual([]); // the old tab did not move into their own space

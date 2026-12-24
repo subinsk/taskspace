@@ -40,6 +40,9 @@ tabs the API says are saved.
 5. Set `E2E_REUSE=1` to use servers that are already running. The API must then have been started with
    `SMTP_URL=smtp://localhost:2525`, `EMAIL_RATE_LIMIT_MAX=1000` and `RATE_LIMIT_MAX=100000`.
 6. `npm run test:headed` shows the browser while it runs.
+7. To test a live site, build the extension for it, then set `E2E_WEBSITE_URL` and `E2E_API_URL` (including `/api/v1`).
+   Tests that read emails are left out. The normal request limits apply, so run a few files at a time, e.g.
+   `npx playwright test tabs switching`. Each test signs up as `e2e-…@test.local`; delete those users afterwards.
 
 ## Browser tests
 

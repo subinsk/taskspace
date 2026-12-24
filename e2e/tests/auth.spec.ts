@@ -39,7 +39,7 @@ test('AUTH-4 signing out stops the extension saving tabs', async ({ space }) => 
     expect(await space.saved('Alpha')).toEqual(['/before']);
 });
 
-test('AUTH-5 a forgotten password can be reset by email, once per link', async ({ rig }) => {
+test('AUTH-5 a forgotten password can be reset by email, once per link', { tag: '@email' }, async ({ rig }) => {
     const [oldSession, email] = [rig.token, rig.user.email];
     const page = await rig.ctx.newPage();
     await page.goto(`${WEB}/login`);
@@ -71,7 +71,7 @@ test('AUTH-5 a forgotten password can be reset by email, once per link', async (
     await login('N3w-passw0rd');
 });
 
-test('AUTH-6 the app asks to confirm the email until that is done', async ({ rig }) => {
+test('AUTH-6 the app asks to confirm the email until that is done', { tag: '@email' }, async ({ rig }) => {
     await rig.mailedLink('verify-email');
     await rig.openApp('/app');
     const banner = rig.app.getByText('Please confirm your email');

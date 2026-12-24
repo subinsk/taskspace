@@ -6,8 +6,8 @@ import path from 'node:path';
 
 export { expect };
 
-const API = 'http://localhost:3001/api/v1';
-export const WEB = 'http://localhost:3000';
+const API = process.env.E2E_API_URL ?? 'http://localhost:3001/api/v1';
+export const WEB = process.env.E2E_WEBSITE_URL ?? 'http://localhost:3000';
 const MAIL = 'http://localhost:8025';
 const EXT_DIR = path.resolve(process.env.EXT_DIR ?? path.join(__dirname, '../../taskspace-extension/dist'));
 
