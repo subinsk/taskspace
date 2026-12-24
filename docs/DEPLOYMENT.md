@@ -78,6 +78,7 @@ Click **Advanced** → **Add Environment Variable** and add:
 | `JWT_SECRET` | At least 32 random characters (e.g., `openssl rand -base64 32`) |
 | `WEBSITE_URL` | Your website's address, without a trailing slash (add after website deployment) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional, for Google sign-in |
+| `PASSWORD_SIGN_UP` | `0` to let new people sign up only with Google. Existing passwords keep working. Leave it out until Google sign-in works |
 | `SMTP_URL`, `EMAIL_FROM` | Optional, for sending email. See below |
 
 Render sets `PORT` itself. For Google sign-in, add `https://<your backend>/api/v1/auth/google/callback` as a redirect
@@ -141,8 +142,8 @@ Add these environment variables:
 | Key | Value |
 |-----|-------|
 | `NEXT_PUBLIC_API_URL` | Your Render backend URL followed by `/api/v1` |
-| `NEXT_PUBLIC_SUPPORT_EMAIL` | Contact address shown on the privacy and terms pages. The Chrome Web Store expects one, so set it before you publish |
-| `NEXT_PUBLIC_GOOGLE_SIGN_IN` | `1` to show the Google sign-in buttons. Only after the backend has its Google settings |
+| `NEXT_PUBLIC_SUPPORT_EMAIL` | Contact address shown on the privacy and terms pages. Without it, they link to the GitHub issues page |
+| `NEXT_PUBLIC_GOOGLE_SIGN_IN` | `1` makes Google the way to sign in and sign up. The password form stays behind a link on the sign-in page. Only after the backend has its Google settings |
 
 ### Step 4: Deploy
 1. Click **Deploy**

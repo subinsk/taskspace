@@ -21,6 +21,14 @@ describe('signing up and in', () => {
         await api('post', '/auth/register', { email, password: PASSWORD }).expect(400);
     });
 
+    it('can leave new accounts to Google, while existing passwords keep working', async () => {
+        const { email } = await signUp();
+        const off = jest.replaceProperty(config, 'passwordSignUp', false);
+        await api('post', '/auth/register', { email: `x-${randomUUID()}@test.local`, password: PASSWORD }).expect(403);
+        await login(email, PASSWORD).expect(200);
+        off.restore();
+    });
+
     it('treats an email the same in any case', async () => {
         const { email } = await signUp(`Mixed-${randomUUID()}@Test.local`);
         await login(email.toLowerCase(), PASSWORD).expect(200);

@@ -40,6 +40,8 @@ export const config = {
     // Optional OAuth
     googleClientId: process.env.GOOGLE_CLIENT_ID || '',
     googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+    /** PASSWORD_SIGN_UP=0: new accounts only with Google. Accounts that have a password can still sign in with it. */
+    passwordSignUp: process.env.PASSWORD_SIGN_UP?.trim() !== '0',
 } as const;
 
 if (config.isProduction && (config.jwtSecret === 'dev-secret' || config.jwtSecret.length < 32)) {

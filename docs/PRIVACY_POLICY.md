@@ -45,4 +45,5 @@ These emails go through an email delivery provider, which receives the address a
 - `alarms`: to send changes regularly.
 
 ## Contact
-The website's privacy page shows the contact address set in `NEXT_PUBLIC_SUPPORT_EMAIL`.
+The website's privacy page shows the contact address set in `NEXT_PUBLIC_SUPPORT_EMAIL`, or a link to the
+[issues page](https://github.com/subinsk/taskspace/issues).

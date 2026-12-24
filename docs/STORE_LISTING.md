@@ -7,8 +7,7 @@ What to enter in the [developer dashboard](https://chrome.google.com/webstore/de
 - Build `extension.zip` as described in [DEPLOYMENT.md](DEPLOYMENT.md). Raise `version` in
   `taskspace-extension/src/manifest.json` for every upload after the first.
 - The website must be live: the reviewer signs up there.
-- Set a public contact address (`NEXT_PUBLIC_SUPPORT_EMAIL`, see DEPLOYMENT.md) and verify one in the dashboard's
-  **Account** page.
+- Enter and verify a contact address on the dashboard's **Settings** page.
 
 ## Store listing tab
 
@@ -47,7 +46,7 @@ What to enter in the [developer dashboard](https://chrome.google.com/webstore/de
 | Screenshots (1280×800) | `1-project.png`, `2-another-project.png`, `3-search.png`, `4-share.png`, `5-website.png` |
 | Small promo tile (440×280) | `small-promo-tile.png` |
 
-**Homepage URL**: the live website.
+**Homepage URL**: the live website. **Support URL**: https://github.com/subinsk/taskspace/issues
 
 ## Privacy tab
 
@@ -78,8 +77,11 @@ credit decisions. They match the [privacy policy](PRIVACY_POLICY.md).
 
 ## Test instructions tab
 
+Enter the username and password of the reviewer's account. Keep that account: every update is reviewed too. Never write
+its password in this repository.
+
 > 1. Install the extension. The TaskSpace website opens in a pinned tab.
-> 2. Choose "Sign up" and create an account with any email and password. It is free, and no confirmation is needed to start.
+> 2. Choose "Sign in with email and password" and use the account above.
 > 3. You land in a group. Open a few websites in new tabs: they appear in the group.
 > 4. Choose "New group" in the sidebar and open it: the first group's tabs move to a minimized
 >    window.
