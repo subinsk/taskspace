@@ -21,6 +21,7 @@ function requirePassword(value: unknown): string {
 
 export const authController = {
     async register(req: Request, res: Response) {
+        if (!config.passwordSignUp) throw new HttpError(403, 'Please sign up with Google');
         const { email: givenEmail, password: givenPassword, name } = req.body ?? {};
         if (!givenEmail || !givenPassword) throw new HttpError(400, 'Email and password required');
         const email = requireEmail(givenEmail);
@@ -74,9 +75,11 @@ export const authController = {
     },
 
     googleAuth(req: Request, res: Response, next: NextFunction) {
-        // Initiate Google OAuth flow using passport
+        // The website makes up `state` and checks it on return, so nobody can be signed in through someone else's link
+        const state = typeof req.query.state === 'string' ? req.query.state : undefined;
         passport.authenticate('google', {
             scope: ['profile', 'email'],
+            state,
             session: false
         })(req, res, next);
     },
@@ -99,7 +102,8 @@ export const authController = {
 
                 // One-time code flow: no token in URL (secure)
                 const code = issueAuthCode(token, userData);
-                res.redirect(`${websiteUrl}/auth/callback?code=${code}`);
+                const state = typeof req.query.state === 'string' ? req.query.state : '';
+                res.redirect(`${websiteUrl}/auth/callback?code=${code}&state=${encodeURIComponent(state)}`);
             } catch (error) {
                 console.error('Token generation error:', error);
                 res.redirect(loginUrl + '?error=' + encodeURIComponent('Token generation failed'));

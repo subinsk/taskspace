@@ -55,6 +55,7 @@ tabs the API says are saved.
 | AUTH-4 | After signing out, the extension stops saving tabs |
 | AUTH-5 | A forgotten password can be reset by email. The link works once, and the old password and old sign-ins stop working |
 | AUTH-6 | The app asks to confirm the email address, can send the email again, and stops asking once confirmed |
+| AUTH-7 | Returning from Google signs in only the tab that asked for it; a link made by someone else is refused |
 
 ### First install
 | ID | Check |

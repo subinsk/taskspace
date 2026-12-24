@@ -87,3 +87,15 @@ test('AUTH-6 the app asks to confirm the email until that is done', { tag: '@ema
     await rig.settle(1500);
     await expect(banner).toHaveCount(0);
 });
+
+test('AUTH-7 returning from Google signs in only the tab that asked for it', async ({ rig }) => {
+    const page = await rig.ctx.newPage();
+    await page.route('**/auth/exchange?*', (route) => route.fulfill({ json: { token: rig.token, user: rig.user } }));
+    await page.goto(`${WEB}/auth/callback?code=from-someone-else&state=theirs`);
+    await page.waitForURL(/\/login\?error=/);
+    expect(await page.evaluate(() => localStorage.getItem('auth_token'))).toBeNull();
+
+    await page.evaluate(() => sessionStorage.setItem('google_state', 'ours'));
+    await page.goto(`${WEB}/auth/callback?code=any&state=ours`);
+    await page.waitForURL(/\/app\/workspaces\/.+\/groups\/.+/, { timeout: 30_000 });
+});
