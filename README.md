@@ -4,12 +4,12 @@ A tab manager for Chrome that works like Workona: every group remembers its own 
 tabs in your browser.
 
 Spaces hold groups, saved links and notes. A space can be shared: links and notes are then for everyone, while tabs stay
-private to each person. Closed tabs can be brought back, and Ctrl+K searches everything.
+private to each person. Closed tabs can be brought back, and Alt+S searches everything from any page.
 
 | Folder | What it is |
 |---|---|
 | `taskspace-website` | The app you see (Next.js). A git submodule |
-| `taskspace-extension` | Chrome extension that records, opens and closes tabs |
+| `taskspace-extension` | Chrome extension that records tabs, and shows and hides them |
 | `taskspace-backend` | API (Express + Postgres) |
 | `e2e` | Tests in a real browser |
 | `docs` | Guides, see [docs/README.md](docs/README.md) |

@@ -40,7 +40,7 @@ These emails go through an email delivery provider, which receives the address a
 - To have your account and all its data deleted, contact us.
 
 ## 5. Extension permissions
-- `tabs`: to save, open, close and arrange your tabs.
+- `tabs`: to save, open, hide, close and arrange your tabs.
 - `storage`: to keep your sign-in and unsent changes on your computer.
 - `alarms`: to send changes regularly.
 

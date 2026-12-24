@@ -1,6 +1,6 @@
 # TaskSpace extension
 
-Records the tabs of the open group, and opens and closes them when you switch group. It has no interface of its own:
+Records the tabs of the open group, and shows and hides them when you switch group. It has no interface of its own:
 the icon opens the TaskSpace website.
 
 ```bash

@@ -130,11 +130,12 @@ export class Rig {
         return page;
     }
 
-    /** Paths of every open tab on the fixture site, in tab-strip order. */
-    async openPaths(): Promise<string[]> {
+    /** Paths of the tabs in sight on the fixture site, in tab-strip order; or of those in the minimized window. */
+    async openPaths(hidden = false): Promise<string[]> {
         const w = await this.worker();
-        const urls = await w.evaluate(async () => (await (globalThis as any).chrome.tabs.query({}))
-            .sort((a: any, b: any) => a.windowId - b.windowId || a.index - b.index).map((t: any) => t.url || t.pendingUrl));
+        const urls = await w.evaluate(async (hidden) => (await (globalThis as any).chrome.windows.getAll({ populate: true }))
+            .filter((win: any) => (win.state === 'minimized') === hidden)
+            .sort((a: any, b: any) => a.id - b.id).flatMap((win: any) => win.tabs).map((t: any) => t.url || t.pendingUrl), hidden);
         return urls.filter((u: string) => u?.startsWith(this.site)).map((u: string) => u.slice(this.site.length));
     }
 
@@ -154,6 +155,15 @@ export class Rig {
 
     async expectOpen(paths: string[]) {
         await expect.poll(() => this.openPaths(), { message: 'open browser tabs' }).toEqual(paths);
+    }
+
+    async expectHidden(paths: string[]) {
+        await expect.poll(async () => (await this.openPaths(true)).sort(), { message: 'hidden browser tabs' }).toEqual(paths);
+    }
+
+    /** Press one of the extension's shortcuts. Playwright cannot press keys that Chrome itself handles. */
+    async shortcut(command: string) {
+        await (await this.worker()).evaluate((c) => (globalThis as any).chrome.commands.onCommand.dispatch(c), command);
     }
 
     /** Assert something stays true, for "nothing extra happens" checks. */

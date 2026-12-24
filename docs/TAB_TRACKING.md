@@ -14,7 +14,10 @@ website ──postMessage──> content script ──> service worker ──> c
 |---|---|
 | `tabSession.ts` | The one map from Chrome tab id to saved tab id, plus the active group. Kept in `chrome.storage.session`, so it survives the service worker stopping |
 | `tabTracker.ts` | Browser → saved: tab opened, navigated, closed |
-| `tabControl.ts` | Saved → browser: switch group, open, close |
+| `tabControl.ts` | Saved → browser: switch group, open, hide, close |
+| `hiddenTabs.ts` | The minimized window where the tabs of the other groups wait |
+| `shortcuts.ts` | Keyboard shortcuts that work on every page. Keys are in `manifest.json` |
+| `taskspaceTab.ts` | Finds or opens the TaskSpace tab, and takes it to a page |
 | `auth.ts` | Sign-in, sign-out, change of account |
 | `sync/intentQueue.ts` | Changes waiting to be sent, kept on disk |
 | `sync/syncManager.ts` | Sends changes and fetches the server's copy |
@@ -23,6 +26,14 @@ website ──postMessage──> content script ──> service worker ──> c
 
 - **One thing at a time.** Tab events and group switches run through a single queue, `exclusive()`. Never call it from
   inside itself: it would wait forever.
+- **A switch hides tabs, it does not close them.** They wait in one minimized window and stay linked to their saved tab,
+  so a page comes back as it was left. If a hidden tab was changed on another computer, it loads the new address when it
+  is shown. After a restart, or if someone closes that window, the tabs are opened again from what is saved.
+- **The hidden window never stays alone.** When the last window in sight closes, it closes too. Otherwise Chrome would
+  seem closed while still running.
+- **A group can have its own window** (`ownWindows`). New tabs there are saved to that group, and switching leaves it
+  alone, until the window is closed.
+- **Bring in first, hide after.** Chrome closes a window when its last tab leaves.
 - **Tabs we close are set aside first**, so their closing is not mistaken for the user removing them.
 - **A closing window is not a deletion.** Only closing a single tab removes it.
 - **A switch takes a moment, and people keep working.** Tabs opened after it was asked for belong to the new group, and
@@ -33,7 +44,7 @@ website ──postMessage──> content script ──> service worker ──> c
 ## Several computers
 
 Both computers record to the same group. A change made on one is shown in the app on the other within about 10 seconds.
-Its browser tabs change the next time you switch to that group, so tabs never open or close while you are working.
+Its browser tabs change the next time you switch to that group, so tabs never change while you are working.
 
 ## Shared spaces
 

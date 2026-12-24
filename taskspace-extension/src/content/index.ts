@@ -77,6 +77,9 @@ window.addEventListener('message', (event) => {
         }).catch((err) => console.error('[TaskSpace Content] Failed to set auth token:', err));
     } else if (data.type === 'TASKSPACE_REFRESH') {
         safeSendMessage({ type: MessageType.REFRESH }).catch((err) => console.warn('[TaskSpace Content] Refresh failed:', err));
+    } else if (data.type === 'TASKSPACE_OPEN_IN_OWN_WINDOW' && typeof data.groupId === 'string') {
+        safeSendMessage({ type: MessageType.OPEN_IN_OWN_WINDOW, payload: { groupId: data.groupId } })
+            .catch((err) => console.warn('[TaskSpace Content] Open in own window failed:', err));
     } else if (data.type === 'TASKSPACE_CLOSE_GROUP_TABS' && typeof data.groupId === 'string') {
         safeSendMessage({ type: MessageType.CLOSE_GROUP_TABS, payload: { groupId: data.groupId } })
             .catch((err) => console.warn('[TaskSpace Content] Close group tabs failed:', err));
@@ -94,7 +97,7 @@ window.addEventListener('message', (event) => {
     } else if (data.type === 'TASKSPACE_SET_ACTIVE_GROUP') {
         // Page tells us which group is "active" — new tabs will be added here.
         // Uses SET_ACTIVE_GROUP (not FOCUS_GROUP) so only activeGroupId is updated;
-        // no tab close/reopen is triggered on every navigation.
+        // no tabs are shown or hidden on every navigation.
         const groupId = data.groupId as string | undefined;
         safeSendMessage({
             type: MessageType.SET_ACTIVE_GROUP,
@@ -156,6 +159,14 @@ window.addEventListener('message', (event) => {
             window.postMessage({ type: 'TASKSPACE_FOCUS_GROUP_RESULT', success: false }, '*');
         });
     }
+});
+
+// A keyboard shortcut asks the app to go somewhere. Only pages under /app listen for it.
+chrome.runtime?.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type !== MessageType.GO_TO) return;
+    const heard = window.location.pathname.startsWith('/app');
+    if (heard) window.postMessage({ type: 'TASKSPACE_GO_TO', path: message.payload.path }, '*');
+    sendResponse(heard);
 });
 
 // Broadcast immediately once on load, just in case

@@ -2,6 +2,7 @@ import { CONFIG } from '../shared/constants';
 import { storageService } from '../shared/storage';
 import { SyncManager } from './sync/syncManager';
 import { tabControl } from './tabControl';
+import { closeHiddenWindow } from './hiddenTabs';
 import { exclusive, tabSession } from './tabSession';
 
 const { AUTH_TOKEN, LAST_USER_ID } = CONFIG.STORAGE_KEYS;
@@ -15,6 +16,7 @@ export async function setAuth(token: string | undefined, user?: { id?: string })
             await tabSession.setActiveGroup(null);
             await tabSession.setFocusedGroup(null);
             await tabSession.setPendingFocus(null);
+            await tabSession.clearOwnWindows();
             return false;
         }
 
@@ -23,6 +25,7 @@ export async function setAuth(token: string | undefined, user?: { id?: string })
             // A different account: its data must not mix with the previous one's
             await storageService.clearState();
             await tabSession.setAside(Object.keys((await tabSession.read()).tabs).map(Number), true);
+            await closeHiddenWindow();
             await tabSession.setFocusedGroup(null);
         }
 

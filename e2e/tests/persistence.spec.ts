@@ -67,3 +67,22 @@ test('INSTALL-2 without the extension, the login page asks for it and remembers 
     expect(new URL(page.url()).searchParams.get('redirect')).toBe('/app/invite/some-invitation');
     await page.close();
 });
+
+test('PERSIST-5 hidden tabs that Chrome reopens after a restart are hidden again, not duplicated', async ({ space }) => {
+    await space.open('/a1');
+    await space.expectSaved('Alpha', ['/a1']);
+    await space.switchTo('Beta');
+    await space.expectHidden(['/a1']);
+    await space.open('/b1');
+    await space.expectSaved('Beta', ['/b1']);
+    await space.settle(1500);
+    await space.ctx.close();
+    await space.launch(['--restore-last-session']);
+    await (await space.worker()).evaluate(() => (globalThis as any).chrome.runtime.onStartup.dispatch());
+    await space.expectOpen(['/b1']);
+    await space.settle(6000);
+    await space.expectOpen(['/b1']);
+    expect((await space.openPaths(true)).length).toBeLessThanOrEqual(1);
+    expect(await space.saved('Alpha')).toEqual(['/a1']);
+    expect(await space.saved('Beta')).toEqual(['/b1']);
+});
