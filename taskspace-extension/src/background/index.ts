@@ -16,6 +16,7 @@ SyncManager.getInstance().start();
 chrome.runtime.onInstalled.addListener(async (details: chrome.runtime.InstalledDetails) => {
     console.log('Taskspace installed/updated.');
     await MigrationManager.run(details.reason as string, details.previousVersion);
+    if (details.reason === 'install') await welcome();
     await SyncManager.getInstance().init();
 });
 
@@ -29,6 +30,18 @@ async function showTaskSpace(): Promise<number | undefined> {
     }
     const created = await chrome.tabs.create({ url: CONFIG.WEBSITE_LOGIN_URL, pinned: true, index: 0, active: true });
     return created.windowId;
+}
+
+/** First run: bring the user to sign-in. TaskSpace pages that were already open cannot reach us until they load again. */
+async function welcome(): Promise<void> {
+    for (const tab of await chrome.tabs.query({})) {
+        if (tab.id == null || !tab.url || !isTaskSpaceUrl(tab.url)) continue;
+        const { pathname, search } = new URL(tab.url);
+        // People without the extension are sent to the home page; its address holds the page they wanted
+        if (pathname === '/') await chrome.tabs.update(tab.id, { url: CONFIG.WEBSITE_LOGIN_URL + search });
+        else await chrome.tabs.reload(tab.id);
+    }
+    await showTaskSpace();
 }
 
 // On browser startup: show TaskSpace and bring back the last active group's tabs
@@ -52,10 +65,6 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
     (async () => {
         try {
             switch (message.type) {
-                case MessageType.GET_INITIAL_STATE:
-                    // Return derived state (Optimistic)
-                    sendResponse(await SyncManager.getInstance().getDerivedState());
-                    break;
                 case MessageType.FOCUS_GROUP: {
                     // Explicit focus: put other groups' tabs away and reopen this group's tabs
                     const groupId = message.payload?.groupId;
@@ -87,10 +96,6 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
                     await tabControl.refresh();
                     sendResponse({ success: true });
                     break;
-                case MessageType.UI_INTENT:
-                    await SyncManager.getInstance().handleLocalMutation(message.payload);
-                    sendResponse({ success: true });
-                    break;
                 case MessageType.GET_OPEN_TABS: {
                     const tabs = await chrome.tabs.query({});
                     const { tabs: links } = await tabSession.read();
@@ -104,19 +109,6 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
                             entityId: t.id != null ? links[t.id] : undefined,
                         })),
                     });
-                    break;
-                }
-                case MessageType.GET_OPEN_TABS_BY_WINDOW: {
-                    const allTabs = await chrome.tabs.query({});
-                    const byWindow = new Map<number, Array<{ id: number; url: string; title: string }>>();
-                    for (const t of allTabs) {
-                        if (t.id == null || !t.url || t.url.startsWith('chrome://') || t.url.startsWith('chrome-extension://')) continue;
-                        const w = t.windowId ?? 0;
-                        if (!byWindow.has(w)) byWindow.set(w, []);
-                        byWindow.get(w)!.push({ id: t.id, url: t.url, title: t.title || '' });
-                    }
-                    const windows = Array.from(byWindow.entries()).map(([windowId, windowTabs]) => ({ windowId, tabs: windowTabs }));
-                    sendResponse({ windows });
                     break;
                 }
                 case MessageType.FOCUS_TAB_BY_ID: {
@@ -137,12 +129,6 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
                     sendResponse({ success: true });
                     break;
                 }
-                case MessageType.CLOSE_TABS: {
-                    const closeIds = (message.payload?.tabIds as number[])?.filter((id): id is number => typeof id === 'number') ?? [];
-                    await chrome.tabs.remove(closeIds);
-                    sendResponse({ success: true });
-                    break;
-                }
                 case MessageType.CLOSE_TABS_BY_ENTITY: {
                     // The website only knows saved tab ids; matching by address is fragile because addresses change
                     const entityIds = (message.payload?.entityIds as string[])?.filter((id): id is string => typeof id === 'string') ?? [];
@@ -153,22 +139,6 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
                 case MessageType.SUSPEND_TABS: {
                     const suspendIds = (message.payload?.tabIds as number[])?.filter((id): id is number => typeof id === 'number') ?? [];
                     await Promise.all(suspendIds.map((id) => chrome.tabs.discard(id).catch(() => {})));
-                    sendResponse({ success: true });
-                    break;
-                }
-                case MessageType.CLOSE_DUPLICATE_TABS: {
-                    const urls = (message.payload?.urls as string[]) ?? [];
-                    const allTabsForDup = await chrome.tabs.query({});
-                    const seen = new Set<string>();
-                    const toClose: number[] = [];
-                    for (const t of allTabsForDup) {
-                        if (t.id == null || !t.url) continue;
-                        if (urls.includes(t.url)) {
-                            if (seen.has(t.url)) toClose.push(t.id);
-                            else seen.add(t.url);
-                        }
-                    }
-                    if (toClose.length > 0) await chrome.tabs.remove(toClose);
                     sendResponse({ success: true });
                     break;
                 }
@@ -184,39 +154,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
     return true; // Keep listener alive for async response
 });
 
-// External Message Listener - for website communication
-chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
-    console.log('External message received from:', sender.url, message);
-
-    (async () => {
-        try {
-            // Handle messages from the website
-            switch (message.type) {
-                case 'PING':
-                    sendResponse({ success: true, message: 'Extension is installed' });
-                    break;
-                case 'GET_TABS':
-                    sendResponse({ success: true, tabs: await chrome.tabs.query({ currentWindow: true }) });
-                    break;
-                case 'CLOSE_TAB':
-                    if (message.tabId) {
-                        await chrome.tabs.remove(message.tabId);
-                        sendResponse({ success: true });
-                    } else {
-                        sendResponse({ success: false, error: 'No tabId provided' });
-                    }
-                    break;
-                case 'GET_INITIAL_STATE':
-                    sendResponse({ success: true, state: await SyncManager.getInstance().getDerivedState() });
-                    break;
-                default:
-                    sendResponse({ success: false, error: 'Unknown message type' });
-            }
-        } catch (error) {
-            console.error('Error handling external message:', error);
-            sendResponse({ success: false, error: (error as Error).message });
-        }
-    })();
-
-    return true; // Keep listener alive for async response
+// The website asks this to find out whether the extension is installed
+chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) => {
+    if (message?.type === 'PING') sendResponse({ success: true, message: 'Extension is installed' });
 });

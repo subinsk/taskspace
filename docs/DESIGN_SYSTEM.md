@@ -1,97 +1,55 @@
-# TaskSpace Design System
+# Design system
 
-## 🎨 Brand Colors
+The website is the only user interface. Its colours, type and motion are defined in
+`taskspace-website/src/app/globals.css`.
 
-### Primary
-**Color:** `#FF4940` (Red-Orange)
-**Token:** `brand-primary`
-**CSS Var:** `--color-brand-primary`
+## The idea: colour means project
 
-**Usage:**
-- 🔥 **Hero / Brand color**
-- Primary buttons (CTA)
-- Active states / Focus rings
-- Key highlights (icons, progress bars, important counters)
+Every space has its own colour. Its square in the sidebar, the page behind its tabs, its buttons, links and
+selections all use it, so a glance tells you which project you are in. When you switch space, the colour glides
+to the new one.
 
-> **Why:** This is the strongest, most emotional color. It grabs attention and represents action + identity.
+- `src/lib/spaceColor.ts` holds the colours and gives one to each space. It follows from the space's id, so it is
+  the same on all your computers. If two spaces would get the same one, the second takes the next free colour.
+- A colour is set with the CSS variable `--space` on any element, and everything inside follows it. Use the classes
+  `bg-space`, `text-space`, `border-space` and `bg-sheet` (white with a little of the colour).
+- White text must be readable on every one of these colours: contrast 4.5 or more.
+- On the website's own pages `--space` is the brand red, and on the overview of the app it is `ink`.
 
----
+## Colours
 
-### Secondary
-**Color:** `#565C5E` (Dark Greyish Blue)
-**Token:** `brand-secondary`
-**CSS Var:** `--color-brand-secondary`
+| Class | Value | Use |
+|---|---|---|
+| `brand` | `#FF4940` | The red square in the logo. Too light for white text |
+| `space` (default) | `#D92F26` | Buttons and links outside a space: the brand red, dark enough for white text |
+| `ink` | `#12303A` | Text, the sidebar, dark sections |
+| `muted` | `#4E6974` | Less important text, on white and on `bg-sheet` |
+| `field` | `#7D97A0` | Borders of text boxes and tick boxes |
+| `line` | `#D8E3E6` | Thin dividing lines |
+| `mist` | `#F1F5F6` | Areas inside white cards |
 
-**Usage:**
-- 🧠 **Structural / Neutral dark**
-- Primary text (Headings, Body)
-- Icons (non-active)
-- Strong borders
-- Navigation labels
+Red (`red-700`) is for deleting things and errors. Green (`emerald-600`) marks a tab that is open in the browser.
+On dark areas add the class `on-ink`, so that the keyboard focus is visible.
 
-> **Why:** Calm, readable, and balances the aggressive primary color. Perfect for text-heavy UI.
+## Type
 
----
+One typeface, Archivo. Headlines use its wide, heavy cut (`type-wide`), which matches the blocks of the logo.
+Everything else uses the normal width.
 
-### Background – Base
-**Color:** `#FEFEFE` (Off-White)
-**Token:** `brand-bg-base`
-**CSS Var:** `--color-brand-bg-base`
+## Shapes
 
-**Usage:**
-- ☁️ **Main canvas**
-- App background
-- Cards / Sheets
-- Modals
+The active space or group in the sidebar is one piece with the page, like the active tab of a browser
+(`joined-tab`). Spaces are drawn as folders on the overview and the sign-in pages.
 
-> **Why:** Near-pure white keeps the UI clean without harsh contrast.
+## Motion
 
----
+Things move to show what changed: tabs slide in when a group opens or a new one is saved, menus grow from their
+button, the active tab joins the page. Nothing moves on its own, except once on the home page, where the
+example browser switches through its projects and then stops. Everything is off for people who chose less motion
+in their system settings.
 
-### Background – Subtle / Surface
-**Color:** `#E1E1E0` (Light Grey)
-**Token:** `brand-bg-muted`
-**CSS Var:** `--color-brand-bg-muted`
+## Parts to reuse
 
-**Usage:**
-- 🪶 **Layering & separation**
-- Secondary backgrounds
-- Section dividers / Border lines
-- Disabled states
-- Input backgrounds
-- Alternating table rows
-
-> **Why:** Creates depth without visual noise. Essential for modern dashboards.
-
----
-
-## 🛠 Technical Implementation
-
-### Tailwind CSS
-We use **Tailwind v4** theme variables. You can access these colors using standard Tailwind utility classes:
-
-| Class | Example | Description |
-|-------|---------|-------------|
-| `text-brand-primary` | <span style="color: #FF4940">Text</span> | Primary brand text |
-| `bg-brand-primary` | <div style="width: 20px; height: 20px; background: #FF4940"></div> | Primary brand background |
-| `border-brand-primary` | <div style="border: 1px solid #FF4940">Border</div> | Primary brand border |
-| `text-brand-secondary` | <span style="color: #565C5E">Text</span> | Secondary / Body text |
-| `bg-brand-bg-base` | <div style="width: 20px; height: 20px; background: #FEFEFE; border: 1px solid #ccc"></div> | Main background |
-| `bg-brand-bg-muted` | <div style="width: 20px; height: 20px; background: #E1E1E0"></div> | Muted / Secondary background |
-
-### CSS Variables
-Defined in `@theme` block:
-```css
-@theme {
-  --color-brand-primary: #FF4940;
-  --color-brand-secondary: #565C5E;
-  --color-brand-bg-base: #FEFEFE;
-  --color-brand-bg-muted: #E1E1E0;
-}
-```
-
-## 🖼 Assets
-
-### Logos
-- **Standard**: `/logo.png` (Use on light/white backgrounds)
-- **White/Reverse**: `/logo-white.png` (Use on dark/primary backgrounds)
+`src/components/ui/`: `Button`, `Dialog` (with `ConfirmDialog` and `NameDialog`), `Menu`, `fieldClass` and `TickBox`
+(in `Field.tsx`), `Spinner`. The logo is `src/components/Logo.tsx`; it takes the text colour, so it works on light
+and dark.

@@ -177,7 +177,7 @@ npm run package
 1. Go to [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole)
 2. Click **New Item**
 3. Upload `extension.zip`
-4. Fill in store listing details
+4. Fill in the listing and privacy answers from [STORE_LISTING.md](STORE_LISTING.md)
 5. Submit for review
 
 > [!NOTE]
@@ -188,8 +188,8 @@ npm run package
 ## 5. Post-Deployment Configuration
 
 ### Link to the extension
-Once the extension is published, replace the generic Chrome Web Store link behind the website's **Install Extension**
-buttons with its own page.
+Once the extension is published, put the address of its page in `taskspace-website/src/lib/store.ts`. All
+**Add to Chrome** buttons use it.
 
 ### Test the Deployment
 1. Visit your Vercel website

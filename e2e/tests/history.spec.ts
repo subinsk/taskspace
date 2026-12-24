@@ -7,8 +7,8 @@ const restoreLatest = async (r: Rig) => {
 
 test('HISTORY-1 a group that was closed completely comes back, open and in order', async ({ space }) => {
     await seed(space, ['/a1', '/a2', '/a3']);
-    space.app.on('dialog', (d) => d.accept());
     await menu(space, 'Close all tabs');
+    await space.app.getByRole('button', { name: 'Close tabs', exact: true }).click();
     await space.expectSaved('Alpha', []);
     await space.expectOpen([]);
 

@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, WEB } from './fixtures';
 
 test('PERSIST-1 tracking survives Chrome stopping the service worker', async ({ space }) => {
     await space.open('/a1');
@@ -44,3 +44,26 @@ for (const [id, title, args] of [
         await space.expectSaved('Alpha', ['/a2']);
     });
 }
+
+test('INSTALL-1 installing the extension continues where someone without it was stopped', async ({ rig }) => {
+    const wanted = '/app/invite/some-invitation';
+    const page = await rig.ctx.newPage();
+    // Where the login page sends people who do not have the extension yet
+    await page.goto(`${WEB}/?install=true&redirect=${encodeURIComponent(wanted)}`);
+    await (await rig.worker()).evaluate(() => (globalThis as any).chrome.runtime.onInstalled.dispatch({ reason: 'install' }));
+    await page.waitForURL((url) => url.pathname === '/login');
+    expect(new URL(page.url()).searchParams.get('redirect')).toBe(wanted);
+    await expect(page.getByRole('heading', { level: 1, name: 'Welcome back' })).toBeVisible();
+    await page.getByLabel('Email').fill(rig.user.email);
+    await page.getByLabel('Password').fill(rig.password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.waitForURL(WEB + wanted);
+});
+
+test('INSTALL-2 without the extension, the login page asks for it and remembers the invitation', async ({ browser }) => {
+    const page = await browser.newPage(); // a browser without the extension
+    await page.goto(`${WEB}/login?redirect=${encodeURIComponent('/app/invite/some-invitation')}`);
+    await page.waitForURL((url) => url.pathname === '/' && url.searchParams.get('install') === 'true');
+    expect(new URL(page.url()).searchParams.get('redirect')).toBe('/app/invite/some-invitation');
+    await page.close();
+});

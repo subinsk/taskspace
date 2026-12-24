@@ -22,7 +22,11 @@ Pinned tabs, Chrome's own pages and TaskSpace itself are never saved. Nothing is
 - When you share a space, everyone in it can see and change its groups, saved links and notes. They also see the names and
   email addresses of the people in the space.
 - An invitation link lets the first person who opens and accepts it join. The owner can cancel invitations and remove people.
-- We do not sell your data.
+- We do not sell your data, show ads, or give it to anyone for advertising.
+- Vercel (website), Render (server) and Neon (database), in the United States, run TaskSpace for us and handle the data
+  only for that.
+- The use of information received from Google APIs will adhere to the Chrome Web Store User Data Policy, including the
+  Limited Use requirements. Your tabs are used only to save, show and switch them for you.
 
 ## 3. Email
 We send email only to confirm your address, to reset your password when asked, and to deliver invitations to a space.

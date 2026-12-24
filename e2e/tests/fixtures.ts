@@ -21,11 +21,13 @@ export class Rig {
     token = '';
     user: { id: string; email: string; name: string } = { id: '', email: '', name: '' };
     workspaceId = '';
+    private installTab?: Page;
     readonly password = 'Passw0rd!x';
 
     constructor(readonly profile: string, readonly site: string, private readonly headless: boolean) {}
 
     async launch(extraArgs: string[] = []) {
+        const firstTime = !fs.existsSync(path.join(this.profile, 'Default'));
         this.ctx = await chromium.launchPersistentContext(this.profile, {
             channel: 'chromium',
             headless: this.headless,
@@ -33,6 +35,11 @@ export class Rig {
             args: [`--disable-extensions-except=${EXT_DIR}`, `--load-extension=${EXT_DIR}`, ...extraArgs],
         });
         await this.worker();
+        if (!firstTime) return;
+        // Once installed, the extension opens TaskSpace itself
+        const opened = () => this.ctx.pages().find((p) => p.url().startsWith(WEB));
+        await expect.poll(() => !!opened(), { message: 'TaskSpace tab opened by the installation', timeout: 25_000 }).toBe(true);
+        this.installTab = opened();
     }
 
     async worker(): Promise<Worker> {
@@ -56,9 +63,10 @@ export class Rig {
         this.user = r.user;
     }
 
-    /** Put the session in the browser exactly as the website's setAuth() does, then open the app. */
+    /** Put the session in the browser exactly as the website's setAuth() does, then open the app in the TaskSpace tab. */
     async openApp(route = '/app') {
-        this.app = await this.ctx.newPage();
+        this.app = this.installTab ?? await this.ctx.newPage();
+        this.installTab = undefined;
         await this.app.goto(`${WEB}/privacy`);
         await this.app.evaluate(([t, u]) => {
             localStorage.setItem('auth_token', t);

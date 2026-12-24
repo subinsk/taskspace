@@ -36,8 +36,8 @@ test('MANAGE-4 close duplicates keeps one of each, in app and browser', async ({
 
 test('MANAGE-5 close all closes the browser tabs', async ({ space }) => {
     await seed(space, ['/a1', '/a2']);
-    space.app.on('dialog', (d) => d.accept());
     await menu(space, 'Close all tabs');
+    await space.app.getByRole('button', { name: 'Close tabs', exact: true }).click();
     await space.expectSaved('Alpha', []);
     await space.expectOpen([]);
 });
@@ -83,10 +83,11 @@ test('MANAGE-9 deleting a group closes its tabs and leaves the page', async ({ s
 test('MANAGE-10 the dashboard lists spaces and can create one', async ({ rig }) => {
     await rig.createSpace('Existing');
     await rig.openApp('/app');
-    await expect(rig.app.getByRole('link', { name: 'Existing', exact: true })).toBeVisible();
-    await rig.app.getByRole('button', { name: /New Workspace/ }).click();
-    await rig.app.locator('#create-workspace-name').fill('Fresh');
-    await rig.app.getByRole('button', { name: 'Create', exact: true }).click();
+    const main = rig.app.locator('main');
+    await expect(main.getByRole('link', { name: 'Existing', exact: true })).toBeVisible();
+    await main.getByRole('button', { name: 'New space' }).click();
+    await rig.app.getByRole('dialog').getByLabel('Name').fill('Fresh');
+    await rig.app.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click();
     await rig.app.waitForURL(/\/groups\//);
     expect((await rig.api('GET', '/workspaces')).map((w: any) => w.title)).toContain('Fresh');
 });
@@ -107,4 +108,20 @@ test('MANAGE-12 tabs can move to another space', async ({ space }) => {
     await space.expectSaved('Untitled', ['/a1', '/a2'], other.id);
     await space.expectSaved('Alpha', []);
     await space.expectOpen([]);
+});
+
+test('MANAGE-13 closing selected tabs leaves the others alone, and can be cancelled', async ({ space }) => {
+    await seed(space, ['/a1', '/a2', '/a3']);
+    for (const title of ['Page /a1', 'Page /a3']) {
+        await row(space, title).hover();
+        await row(space, title).getByRole('button', { name: 'Select', exact: true }).click();
+    }
+    await space.app.getByTitle('Close selected tabs').click();
+    await space.app.getByRole('button', { name: 'Cancel', exact: true }).click();
+    expect(await space.saved('Alpha')).toEqual(['/a1', '/a2', '/a3']);
+
+    await space.app.getByTitle('Close selected tabs').click();
+    await space.app.getByRole('button', { name: 'Close tabs', exact: true }).click();
+    await space.expectSaved('Alpha', ['/a2']);
+    await space.expectOpen(['/a2']);
 });
