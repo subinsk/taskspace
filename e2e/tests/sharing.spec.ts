@@ -121,7 +121,6 @@ test('SHARE-5 removing someone takes away the space and closes its tabs, for the
         await friend.expectSaved('Alpha', ['/friend1']);
         await friend.app.bringToFront();
 
-        space.app.on('dialog', (d) => d.accept());
         const dialog = await share(space);
         await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
         await expect(dialog.getByText(friend.user.email)).toHaveCount(0);

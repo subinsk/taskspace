@@ -117,16 +117,6 @@ window.addEventListener('message', (event) => {
             }
             window.postMessage({ type: 'TASKSPACE_OPEN_TABS_RESULT', tabs: [] }, '*');
         });
-    } else if (data.type === 'TASKSPACE_GET_OPEN_TABS_BY_WINDOW') {
-        safeSendMessage({ type: MessageType.GET_OPEN_TABS_BY_WINDOW }).then((res) => {
-            window.postMessage({ type: 'TASKSPACE_OPEN_TABS_BY_WINDOW_RESULT', windows: res?.windows ?? [] }, '*');
-        }).catch((err) => {
-            // Don't spam console if extension was reloaded
-            if (!isContextInvalidated) {
-                console.warn('[TaskSpace Content] Failed to get tabs by window:', err);
-            }
-            window.postMessage({ type: 'TASKSPACE_OPEN_TABS_BY_WINDOW_RESULT', windows: [] }, '*');
-        });
     } else if (data.type === 'TASKSPACE_FOCUS_TAB_BY_ID' && typeof data.tabId === 'number') {
         safeSendMessage({ type: MessageType.FOCUS_TAB_BY_ID, payload: { tabId: data.tabId } }).then((res) => {
             window.postMessage({ type: 'TASKSPACE_FOCUS_TAB_RESULT', success: res?.success ?? false }, '*');
@@ -142,14 +132,6 @@ window.addEventListener('message', (event) => {
             console.warn('[TaskSpace Content] Reload tabs failed:', err);
             window.postMessage({ type: 'TASKSPACE_BULK_TABS_RESULT', success: false }, '*');
         });
-    } else if (data.type === 'TASKSPACE_CLOSE_TABS' && Array.isArray(data.tabIds)) {
-        const tabIds = data.tabIds as number[];
-        safeSendMessage({ type: MessageType.CLOSE_TABS, payload: { tabIds } }).then(() => {
-            window.postMessage({ type: 'TASKSPACE_BULK_TABS_RESULT', success: true }, '*');
-        }).catch((err) => {
-            console.warn('[TaskSpace Content] Close tabs failed:', err);
-            window.postMessage({ type: 'TASKSPACE_BULK_TABS_RESULT', success: false }, '*');
-        });
     } else if (data.type === 'TASKSPACE_CLOSE_TABS_BY_ENTITY' && Array.isArray(data.entityIds)) {
         const entityIds = data.entityIds as string[];
         safeSendMessage({ type: MessageType.CLOSE_TABS_BY_ENTITY, payload: { entityIds } }).then((res) => {
@@ -161,11 +143,6 @@ window.addEventListener('message', (event) => {
     } else if (data.type === 'TASKSPACE_SUSPEND_TABS' && Array.isArray(data.tabIds)) {
         const tabIds = data.tabIds as number[];
         safeSendMessage({ type: MessageType.SUSPEND_TABS, payload: { tabIds } }).then(() => {
-            window.postMessage({ type: 'TASKSPACE_BULK_TABS_RESULT', success: true }, '*');
-        }).catch(() => window.postMessage({ type: 'TASKSPACE_BULK_TABS_RESULT', success: false }, '*'));
-    } else if (data.type === 'TASKSPACE_CLOSE_DUPLICATE_TABS' && Array.isArray(data.urls)) {
-        const urls = data.urls as string[];
-        safeSendMessage({ type: MessageType.CLOSE_DUPLICATE_TABS, payload: { urls } }).then(() => {
             window.postMessage({ type: 'TASKSPACE_BULK_TABS_RESULT', success: true }, '*');
         }).catch(() => window.postMessage({ type: 'TASKSPACE_BULK_TABS_RESULT', success: false }, '*'));
     } else if (data.type === 'TASKSPACE_FOCUS_GROUP' && typeof data.groupId === 'string') {

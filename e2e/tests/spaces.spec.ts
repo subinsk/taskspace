@@ -72,3 +72,17 @@ test('SPACE-5 a group can be deleted from the sidebar', async ({ space }) => {
     await space.expectLeft(alpha);
     expect((await space.tree()).groups.map((g) => g.title)).not.toContain('Alpha');
 });
+
+test('SPACE-6 each space has its own colour, and the page takes it', async ({ space }) => {
+    const other = await space.createSpace('Other');
+    await space.app.reload();
+    const colour = (selector: string) => space.app.locator(selector).evaluate((e) => getComputedStyle(e).getPropertyValue('--space'));
+    const inSidebar = (id: string) => colour(`aside a[href="${spaceHref(id)}"]`);
+    await expect(space.app.locator(`aside a[href="${spaceHref(other.id)}"]`)).toBeVisible();
+    const [first, second] = [await inSidebar(space.workspaceId), await inSidebar(other.id)];
+    expect(first).not.toBe(second);
+
+    await expect.poll(() => colour('main')).toBe(first);
+    await space.app.locator(`aside a[href="${spaceHref(other.id)}"]`).click();
+    await expect.poll(() => colour('main')).toBe(second);
+});

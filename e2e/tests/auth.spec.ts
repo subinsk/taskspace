@@ -14,10 +14,10 @@ test('AUTH-2 login works and a wrong password shows an error', async ({ rig }) =
     await page.goto(`${WEB}/login`);
     await page.locator('#login-email').fill(rig.user.email);
     await page.locator('#login-password').fill('wrong-password');
-    await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(page.getByText('Invalid credentials')).toBeVisible();
     await page.locator('#login-password').fill(rig.password);
-    await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await page.waitForURL(/\/app/, { timeout: 30_000 });
 });
 

@@ -56,6 +56,12 @@ tabs the API says are saved.
 | AUTH-5 | A forgotten password can be reset by email. The link works once, and the old password and old sign-ins stop working |
 | AUTH-6 | The app asks to confirm the email address, can send the email again, and stops asking once confirmed |
 
+### First install
+| ID | Check |
+|---|---|
+| INSTALL-1 | Installing the extension takes a waiting TaskSpace page to sign-in, and then to the invitation the person came for (install event simulated) |
+| INSTALL-2 | Without the extension, the login page asks for it and remembers the invitation |
+
 ### Recording tabs
 | ID | Check |
 |---|---|
@@ -104,6 +110,7 @@ tabs the API says are saved.
 | MANAGE-10 | The dashboard lists spaces and can create one |
 | MANAGE-11 | New browser tabs appear in the app without a refresh |
 | MANAGE-12 | Tabs can move to another space |
+| MANAGE-13 | Closing selected tabs leaves the others alone, and can be cancelled |
 
 ### Spaces and groups
 | ID | Check |
@@ -113,6 +120,7 @@ tabs the API says are saved.
 | SPACE-3 | Deleting a space closes its tabs, and the app does not try to go back to it |
 | SPACE-4 | A space deleted on another computer does not leave the app jumping between pages |
 | SPACE-5 | A group can be deleted from the sidebar |
+| SPACE-6 | Each space has its own colour, and the page takes it |
 
 ### Search
 | ID | Check |
