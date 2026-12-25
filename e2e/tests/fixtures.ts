@@ -262,12 +262,32 @@ export const menu = async (r: Rig, item: string) => {
     await r.app.getByRole('button', { name: item, exact: true }).click();
 };
 
-/** Open the menu of a space or group in the sidebar, by the address it links to. */
+/** The space on screen, at the top of the sidebar. Click it to see the others. */
+export const switcher = (r: Rig) => r.app.locator('aside').getByRole('button', { name: /^Switch space/ });
+
+/** A space in the switcher's list, which has to be open. */
+export const spaceOption = (r: Rig, id: string) => r.app.getByRole('group', { name: 'Spaces' }).locator(`a[href="/app/workspaces/${id}"]`);
+
+/** Go to another space the way a user does. */
+export const switchSpace = async (r: Rig, id: string) => {
+    await r.app.bringToFront();
+    await switcher(r).click();
+    await spaceOption(r, id).click();
+    await r.app.waitForURL(new RegExp(`/workspaces/${id}`));
+};
+
+/** Open the menu of the space on screen. */
+export const spaceMenu = async (r: Rig) => {
+    await r.app.bringToFront();
+    await r.app.locator('aside button[title="Space options"]').click();
+};
+
+/** Open the menu of a group in the sidebar, by the address it links to. */
 export const sidebarMenu = async (r: Rig, href: string) => {
     await r.app.bringToFront();
     const item = r.app.locator(`aside div:has(> a[href="${href}"])`);
     await item.hover();
-    await item.locator('button[title="Space options"], button[title="Group options"]').click();
+    await item.locator('button[title="Group options"]').click();
 };
 
 /** Open these pages in Alpha and wait until the app shows them. */

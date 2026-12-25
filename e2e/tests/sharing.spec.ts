@@ -1,7 +1,7 @@
-import { test, expect, groupId, person, row, sidebarMenu, withSecondBrowser, WEB, type Rig } from './fixtures';
+import { test, expect, groupId, person, row, spaceMenu, spaceOption, switcher, switchSpace, withSecondBrowser, WEB, type Rig } from './fixtures';
 
 const share = async (r: Rig) => {
-    await sidebarMenu(r, `/app/workspaces/${r.workspaceId}`);
+    await spaceMenu(r);
     await r.app.getByRole('button', { name: 'Share', exact: true }).click();
     return r.app.getByRole('dialog', { name: 'Share' });
 };
@@ -95,7 +95,8 @@ test('SHARE-4 only the owner can rename, delete or share the space, or delete it
     const theirs = await owner.createSpace('Theirs');
     await owner.share(space, theirs.id);
     await space.app.reload();
-    await sidebarMenu(space, `/app/workspaces/${theirs.id}`);
+    await switchSpace(space, theirs.id);
+    await spaceMenu(space);
     await expect(space.app.getByRole('button', { name: 'Leave space', exact: true })).toBeVisible();
     for (const name of ['Rename', 'Delete space']) await expect(space.app.getByRole('button', { name, exact: true })).toHaveCount(0);
 
@@ -141,10 +142,14 @@ test('SHARE-6 someone can leave a space, and the owner keeps it', async ({ space
     const theirs = await owner.createSpace('Theirs');
     await owner.share(space, theirs.id);
     await space.app.reload();
-    await sidebarMenu(space, `/app/workspaces/${theirs.id}`);
+    await switchSpace(space, theirs.id);
+    await spaceMenu(space);
     await space.app.getByRole('button', { name: 'Leave space', exact: true }).click();
     await space.app.getByRole('button', { name: 'Leave', exact: true }).click();
-    await expect(space.app.locator(`aside a[href="/app/workspaces/${theirs.id}"]`)).toHaveCount(0);
+    await expect(switcher(space)).not.toContainText('Theirs');
+    await switcher(space).click();
+    await expect(space.app.getByRole('group', { name: 'Spaces' }).getByRole('link', { name: 'Work' })).toBeVisible();
+    await expect(spaceOption(space, theirs.id)).toHaveCount(0);
     expect(await titles(space)).not.toContain('Theirs');
     expect(await titles(owner)).toContain('Theirs');
 });

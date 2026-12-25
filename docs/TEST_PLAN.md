@@ -135,6 +135,13 @@ tabs the API says are saved.
 | SPACE-4 | A space deleted on another computer does not leave the app jumping between pages |
 | SPACE-5 | A group can be deleted from the sidebar |
 | SPACE-6 | Each space has its own colour, and the page takes it |
+| SPACE-7 | The sidebar shows one space, and the switcher goes to another, also with the keyboard |
+
+### Theme
+| ID | Check |
+|---|---|
+| THEME-1 | The dark theme can be chosen, and a reload starts dark at once |
+| THEME-2 | Without a choice the theme is the one of the computer, also when that changes |
 
 ### Search
 | ID | Check |
