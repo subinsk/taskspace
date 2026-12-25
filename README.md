@@ -84,7 +84,7 @@ See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). For how recording and syncing work
 
 - **Tabs are not saved.** Check that the dashboard says the extension is active and that a group is open. After
   rebuilding the extension, reload it in `chrome://extensions` and refresh the TaskSpace page.
-- **The app cannot reach the API.** It expects `http://localhost:3001/api/v1`. Open `http://localhost:3001/health` to
+- **The app cannot reach the API.** It expects `http://localhost:3001/api/v1`. Open `http://localhost:3001/health?db` to
   see whether the API and its database are up.
 - **Google sign-in fails.** The redirect address in Google Cloud must be
   `http://localhost:3001/api/v1/auth/google/callback`.

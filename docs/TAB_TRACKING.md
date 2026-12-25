@@ -39,7 +39,27 @@ website ──postMessage──> content script ──> service worker ──> c
 - **A switch takes a moment, and people keep working.** Tabs opened after it was asked for belong to the new group, and
   tabs closed meanwhile still count as removed.
 - **Reconnect before saving.** A tab that matches a saved entry which is not open is linked to it, not saved again.
-- **Syncing fetches everything** rather than only what changed, because deletions leave no trace to fetch.
+- **Syncing fetches everything** rather than only what changed, because deletions leave no trace to fetch. If nothing
+  changed at all, nothing is fetched: see below.
+- **Titles can wait.** Some pages change their title or icon all day. Once a page has loaded, such changes are gathered for
+  20 seconds, or go along with the next change that matters.
+
+## Asking without the database
+
+The app looks for changes every 10 seconds, and the extension at every switch. Nearly always there are none, so the API
+answers that from memory:
+
+- It counts changes in memory ([changes.ts](../taskspace-backend/src/data/changes.ts)) and sends the count along with each
+  answer, as its `ETag`. The browser keeps the answer and sends the count back the next time by itself. If it is still the
+  same, the API replies "304, nothing new" and the browser uses the answer it kept. The app and the extension notice nothing.
+- Every signed-in write counts as a change to the person's spaces. If they share any space, it counts for everyone who
+  does. Only routes marked `changesOnly('tabs')` or `changesOnly('context')` never concern others. So a new route is safe
+  without doing anything.
+- Code that lets someone into a space must call `sharesSpaces()` for both sides.
+- A route that answers this way is marked `unlessChanged(...)`. Name `'tabs'` or `'context'` if its answer depends on them.
+- Code that writes during a `GET`, or outside a request, must call `changed()` itself, after the change is stored.
+- Whether a sign-in is still valid is also remembered ([sessions.ts](../taskspace-backend/src/data/sessions.ts)).
+- Changes made directly in the database are noticed after an hour at most, or after a restart of the API.
 
 ## Several computers
 

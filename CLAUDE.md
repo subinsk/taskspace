@@ -29,6 +29,8 @@ To build the store package, `taskspace-extension/.env.production` (not in git) n
 - No tasks, and no integrations with other apps (Google Docs, Asana and so on).
 - New people sign up only with Google (`NEXT_PUBLIC_GOOGLE_SIGN_IN=1` on Vercel, `PASSWORD_SIGN_UP=0` on Render).
   The site shows no password form. It still exists at `/login?password`, linked nowhere, for the Chrome Web Store reviewer.
+- The backend remembers in memory what has changed, so that reads which find nothing new do not touch the database
+  ([docs/TAB_TRACKING.md](docs/TAB_TRACKING.md#asking-without-the-database)). So it must stay a single instance.
 - No email is sent, so there is no password reset. Contact is the GitHub issues page.
 
 ## Still open (25 December 2026)
@@ -45,5 +47,9 @@ To build the store package, `taskspace-extension/.env.production` (not in git) n
   locally. To run them live, remove that setting for the time of the test. AUTH-1, AUTH-2 and SHARE-1 also need the website
   without `NEXT_PUBLIC_GOOGLE_SIGN_IN`.
 - Live tests leave `…@test.local` accounts in the live database. Delete those, and never the reviewer's account.
+  Restart the backend after changing the live database by hand: it remembers sign-ins and answers for up to an hour.
 - Run the extension's unit tests from a path with a capital drive letter (`D:/…`).
-- Use two or three browser test workers at most on this computer: more fill up its memory and disk.
+- Use two or three browser test workers at most on this computer: more fill up its memory and disk. The same goes for the
+  API tests (`npx jest -w 3`): with more, Postgres can crash halfway and the tests fail for no reason.
+- Another session may already use ports 3000, 3001 and 8025. Check first, or the browser tests run against its servers. To
+  use other ports, start the servers yourself and set the addresses as for a live site.

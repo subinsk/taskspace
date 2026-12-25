@@ -65,6 +65,41 @@ describe('tracking', () => {
         expect(server.urls('A')).toEqual([url('2')]);
     });
 
+    it('sends the title of a new page at once, but gathers those of a page that keeps changing it', async () => {
+        await enter('A');
+        const tab = await browser.open(url('1'));
+        await settle();
+        const saved = () => [...server.db.tabs.values()][0].title;
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+        try {
+            const retitle = async (title: string, wait: number) => {
+                browser.navigate(tab.id, url('1'), title);
+                await ext.idle();
+                await vi.advanceTimersByTimeAsync(wait);
+            };
+            await retitle('Loaded', 1000);
+            expect(saved()).toBe('Loaded');
+
+            vi.setSystemTime(Date.now() + 60_000);
+            const before = server.calls.mutate;
+            for (let i = 1; i <= 10; i++) await retitle(`(${i}) Inbox`, 1000);
+            expect(server.calls.mutate - before).toBe(0);
+            await vi.advanceTimersByTimeAsync(11_000);
+            expect(server.calls.mutate - before).toBe(1);
+            expect(saved()).toBe('(10) Inbox');
+
+            // Anything that matters is not held up, and takes a waiting title along
+            await retitle('(11) Inbox', 100);
+            await browser.open(url('2'));
+            await ext.idle();
+            await vi.advanceTimersByTimeAsync(1000);
+            expect(server.urls('A')).toEqual([url('1'), url('2')]);
+            expect(saved()).toBe('(11) Inbox');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('removes a tab the user closes, but keeps tabs of a closing window', async () => {
         await enter('A');
         const one = await browser.open(url('1'));

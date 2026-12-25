@@ -1,5 +1,6 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
+import { changed } from '../../data/changes';
 import { db } from '../../data/drizzle';
 import { workspaces, groups, userActiveContext, users } from '../../data/schema';
 import { eq, and, sql } from 'drizzle-orm';
@@ -15,6 +16,7 @@ export const getUngroupedContext = async (req: AuthRequest, res: Response) => {
     try {
         const userId = req.user!.id;
 
+        let made = false;
         const { workspace, group } = await db.transaction(async (tx) => {
             // Two open TaskSpace pages ask at the same moment; without this each would create its own Unsaved space
             await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${userId}))`);
@@ -24,6 +26,7 @@ export const getUngroupedContext = async (req: AuthRequest, res: Response) => {
             );
 
             if (!workspace) {
+                made = true;
                 [workspace] = await tx.insert(workspaces).values({
                     user_id: userId,
                     title: UNSAVED,
@@ -37,6 +40,7 @@ export const getUngroupedContext = async (req: AuthRequest, res: Response) => {
             );
 
             if (!group) {
+                made = true;
                 [group] = await tx.insert(groups).values({
                     workspace_id: workspace.id,
                     title: UNTITLED_GROUP_TITLE,
@@ -46,6 +50,7 @@ export const getUngroupedContext = async (req: AuthRequest, res: Response) => {
 
             return { workspace, group };
         });
+        if (made) changed('spaces', userId); // only writes are counted by themselves
 
         res.json({
             workspaceId: workspace.id,

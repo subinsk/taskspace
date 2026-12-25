@@ -50,11 +50,17 @@ app.get(`/${googleProof}`, (_req, res) => {
     res.type('html').send(`google-site-verification: ${googleProof}`);
 });
 
-// FIX #25: Health check with DB ping
-app.get('/health', async (_req, res) => {
+// Render asks this every few seconds, and a database that keeps being asked never goes to sleep. So once the database
+// has answered, only the server itself is checked: restarting it would not bring a database back. /health?db always asks.
+let databaseReached = false;
+app.get('/health', async (req, res) => {
+    if (databaseReached && !('db' in req.query)) {
+        return void res.json({ status: 'ok', timestamp: new Date().toISOString() });
+    }
     let dbStatus: 'ok' | 'error' = 'ok';
     try {
         await db.execute(sql`SELECT 1`);
+        databaseReached = true;
     } catch {
         dbStatus = 'error';
     }

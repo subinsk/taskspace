@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { Client } from 'pg';
 import app from '../../src/app';
 import { config } from '../../src/config';
 import { setUp, signUp } from './helpers';
@@ -14,6 +15,17 @@ describe('Backend API', () => {
         expect(res.body).toHaveProperty('timestamp');
         expect(['ok', 'degraded']).toContain(res.body.status);
         expect(['ok', 'error']).toContain(res.body.db);
+    });
+
+    it('GET /health leaves the database alone once it has answered; /health?db asks again', async () => {
+        await request(app).get('/health').expect(200);
+        const query = jest.spyOn(Client.prototype, 'query');
+        await request(app).get('/health').expect(200);
+        expect(query).not.toHaveBeenCalled();
+        const res = await request(app).get('/health?db').expect(200);
+        expect(query).toHaveBeenCalled();
+        expect(res.body.db).toBe('ok');
+        query.mockRestore();
     });
 
     it('GET /api/v1/workspaces without auth returns 401', async () => {
