@@ -324,6 +324,15 @@ describe('hidden tabs', () => {
         expect(browser.urls()).toEqual([url('b')]);
     });
 
+    it('keeps the hidden window out of sight on a Mac in full screen', async () => {
+        browser.useMacFullScreen();
+        await enter('A');
+        await browser.open(url('a'));
+        await enter('B');
+        expect(browser.urls()).toEqual([]);
+        expect(browser.hidden()).toEqual([url('a')]);
+    });
+
     it('shows the address another computer saved while the tab was hidden', async () => {
         await enter('A');
         const tab = await browser.open(url('old'));
