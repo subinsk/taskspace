@@ -3,6 +3,7 @@ import { Response } from 'express';
 import { and, asc, eq, gt, inArray, lte } from 'drizzle-orm';
 import { config } from '../../config';
 import { findSpace } from '../../data/access';
+import { sharesSpaces } from '../../data/changes';
 import { db } from '../../data/drizzle';
 import { groups, tabs, tabSessions, userActiveContext, users, workspaceInvites, workspaceMembers, workspaces } from '../../data/schema';
 import { mailer } from '../../services/mail';
@@ -97,7 +98,7 @@ export const removeMember = async (req: AuthRequest, res: Response) => {
 const validInvite = (token: string) => and(eq(workspaceInvites.token_hash, hash(token)), gt(workspaceInvites.expires_at, new Date()));
 
 async function requireInvite(req: AuthRequest) {
-    const [found] = await db.select({ workspaceId: workspaces.id, title: workspaces.title, ownerName: users.name, ownerEmail: users.email })
+    const [found] = await db.select({ workspaceId: workspaces.id, title: workspaces.title, ownerId: users.id, ownerName: users.name, ownerEmail: users.email })
         .from(workspaceInvites)
         .innerJoin(workspaces, eq(workspaceInvites.workspace_id, workspaces.id))
         .innerJoin(users, eq(workspaces.user_id, users.id))
@@ -113,7 +114,7 @@ export const getInvite = async (req: AuthRequest, res: Response) => {
 
 export const acceptInvite = async (req: AuthRequest, res: Response) => {
     const userId = req.user!.id;
-    const { workspaceId } = await requireInvite(req);
+    const { workspaceId, ownerId } = await requireInvite(req);
     if (!(await findSpace(db, workspaceId, userId))) {
         await db.transaction(async (tx) => {
             // Deleting it is what makes it work once: of two people at the same moment, only one gets a row back
@@ -122,5 +123,7 @@ export const acceptInvite = async (req: AuthRequest, res: Response) => {
             await tx.insert(workspaceMembers).values({ workspace_id: workspaceId, user_id: userId }).onConflictDoNothing();
         });
     }
+    sharesSpaces(ownerId);
+    sharesSpaces(userId);
     res.json({ workspaceId });
 };

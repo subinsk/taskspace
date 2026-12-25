@@ -15,6 +15,10 @@ export const CONFIG = {
     SYNC: {
         /** How long to gather changes before sending; a page load alone causes several */
         DEBOUNCE_MS: 500,
+        /** Some pages change their title or icon all day. Shorter than the 30 idle seconds after which Chrome stops us */
+        GATHER_MS: 20_000,
+        /** Title and icon changes this soon after opening an address are the page loading, and are sent at once */
+        LOADING_MS: 10_000,
         RETRY_DELAY_MS: 10000,
         MAX_RETRIES: 10,
         /** Safety net for changes left unsent when the service worker was stopped */

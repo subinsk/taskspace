@@ -109,6 +109,12 @@ tabs the API says are saved.
 |---|---|
 | DEVICE-1 | A second computer gets the same tabs, and changes travel both ways without duplicates |
 
+### Asking without the database
+| ID | Check |
+|---|---|
+| IDLE-1 | An open page finds out that nothing changed without the database |
+| IDLE-2 | An open page still shows what another computer and another person change |
+
 ### Managing from the app
 | ID | Check |
 |---|---|

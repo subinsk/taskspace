@@ -91,7 +91,14 @@ Optional: `RATE_LIMIT_MAX` (default `3000`), `AUTH_RATE_LIMIT_MAX` (default `30`
 (default `20` requests that send an email), all per visitor per 15 minutes.
 
 > [!NOTE]
-> Run a single instance. Google sign-in codes and rate limits are kept in memory, so they are not shared between instances.
+> Run a single instance. Google sign-in codes, rate limits and what has changed are kept in memory, so they are not shared
+> between instances. With two, people would not see each other's changes.
+>
+> After changing the database by hand, restart the service. Otherwise it can take an hour before people see it.
+
+> [!NOTE]
+> Use `/health` as the health check. It asks the database only until it has answered once, so that Neon can go to sleep when
+> nobody uses TaskSpace. `/health?db` always asks. The first request after a sleep takes a moment longer.
 
 ### Step 5: Email (optional, recommended)
 TaskSpace sends email through any provider that offers SMTP. `SMTP_URL` holds the server and login, and `EMAIL_FROM` is the

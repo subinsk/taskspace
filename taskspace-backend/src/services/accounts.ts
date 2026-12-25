@@ -3,6 +3,7 @@ import { desc, eq, sql } from 'drizzle-orm';
 import { config } from '../config';
 import { db } from '../data/drizzle';
 import { users } from '../data/schema';
+import { forgetSessions } from '../data/sessions';
 import { mailer } from './mail';
 
 export type User = typeof users.$inferSelect;
@@ -79,5 +80,6 @@ export async function resetPassword(token: unknown, hash: () => Promise<string>)
         email_verified_at: user.email_verified_at ?? now,
         sessions_valid_from: new Date(Math.floor(now.getTime() / 1000) * 1000), // tokens only record whole seconds
     }).where(eq(users.id, user.id)).returning();
+    forgetSessions(user.id);
     return updated;
 }

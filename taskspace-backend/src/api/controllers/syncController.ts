@@ -42,6 +42,9 @@ async function requireOwnSpace(tx: Tx, entityId: string, spaceId: string, userId
     return space;
 }
 
+/** Tabs are private, so these changes concern nobody else. */
+const OWN_TABS = ['ADD_TAB', 'UPDATE_TAB', 'REMOVE_TAB', 'MOVE_TAB'];
+
 export const handleMutations = async (req: AuthRequest, res: Response) => {
     try {
         const userId = req.user!.id;
@@ -50,6 +53,7 @@ export const handleMutations = async (req: AuthRequest, res: Response) => {
         if (!Array.isArray(mutations)) {
             return res.status(400).json({ error: 'mutations must be a list' });
         }
+        if (mutations.every((m) => OWN_TABS.includes(m?.type))) res.locals.changes = 'tabs';
 
         await db.transaction(async (tx) => {
             for (const mutation of mutations) {

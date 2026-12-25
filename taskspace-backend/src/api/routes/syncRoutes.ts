@@ -1,5 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { authenticate } from '../middleware/auth';
+import { unlessChanged } from '../middleware/changes';
 import * as syncController from '../controllers/syncController';
 
 const router = Router();
@@ -22,6 +23,6 @@ function requireMutateClient(req: Request, res: Response, next: NextFunction) {
 }
 
 router.post('/mutate', requireMutateClient, syncController.handleMutations as RequestHandler);
-router.get('/pull', syncController.pullDelta as RequestHandler);
+router.get('/pull', unlessChanged('tabs'), syncController.pullDelta as RequestHandler);
 
 export default router;

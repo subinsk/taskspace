@@ -1,9 +1,8 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import { eq } from 'drizzle-orm';
 import { config } from '../../config';
-import { db } from '../../data/drizzle';
-import { users } from '../../data/schema';
+import { sessionsOf } from '../../data/sessions';
+import { countChange } from './changes';
 
 export interface AuthRequest extends Request {
     user?: {
@@ -26,10 +25,11 @@ export const authenticate = async (req: AuthRequest, res: Response, next: NextFu
     }
 
     // Outside the try: if the database is down this must be a server error. A 401 would sign people out.
-    const [user] = await db.select({ validFrom: users.sessions_valid_from }).from(users).where(eq(users.id, payload.id));
+    const user = await sessionsOf(payload.id);
     if (!user || (user.validFrom && payload.iat * 1000 < user.validFrom.getTime())) {
         return res.status(401).json({ error: 'Please sign in again' });
     }
     req.user = { id: payload.id };
+    countChange(req, res);
     next();
 };

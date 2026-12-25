@@ -220,9 +220,11 @@ export class SyncManager {
         return outcome;
     }
 
-    async handleLocalMutation(mutation: Mutation): Promise<void> {
+    /** A change that `canWait` goes along with the next one that cannot, or by itself after a while. */
+    async handleLocalMutation(mutation: Mutation, { canWait = false } = {}): Promise<void> {
         await intentQueue.add(mutation);
-        this.schedulePush(CONFIG.SYNC.DEBOUNCE_MS);
+        if (!canWait) this.schedulePush(CONFIG.SYNC.DEBOUNCE_MS);
+        else if (!this.pushTimer) this.schedulePush(CONFIG.SYNC.GATHER_MS);
         this.scheduleBroadcast();
     }
 

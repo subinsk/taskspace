@@ -1,4 +1,5 @@
 import type { DomainState, TabItem } from '../shared/models/types';
+import { CONFIG } from '../shared/constants';
 import { errorLogger } from '../shared/errorLogger';
 import { telemetry } from '../shared/telemetry';
 import { validateUrl, sanitizeTitle } from '../shared/utils/sanitize';
@@ -9,6 +10,9 @@ import { exclusive, tabSession } from './tabSession';
 
 /** Favicons can be huge inline images; only keep ones small enough to sync. */
 const MAX_FAVICON_LENGTH = 8192;
+
+/** Saved tab id -> when it last got a new address. Forgetting this when Chrome stops us only means a title is sent a bit later. */
+const addressSince = new Map<string, number>();
 
 const usableFavicon = (url: string | undefined) => (url && url.length <= MAX_FAVICON_LENGTH ? url : undefined);
 
@@ -54,6 +58,7 @@ export async function adoptTab(
 
     const id = crypto.randomUUID();
     await tabSession.link(tab.id, id);
+    addressSince.set(id, Date.now());
     await sync.handleLocalMutation({
         type: 'ADD_TAB',
         entityId: id,
@@ -101,7 +106,9 @@ async function updateSavedTab(tab: chrome.tabs.Tab, savedId: string): Promise<vo
     if (favIconUrl && favIconUrl !== saved.favIconUrl) payload.favIconUrl = favIconUrl;
     if (Object.keys(payload).length === 0) return;
 
-    await sync.handleLocalMutation({ type: 'UPDATE_TAB', entityId: savedId, version: saved.version, timestamp: Date.now(), payload });
+    if (payload.url) addressSince.set(savedId, Date.now());
+    const canWait = Date.now() - (addressSince.get(savedId) ?? 0) > CONFIG.SYNC.LOADING_MS;
+    await sync.handleLocalMutation({ type: 'UPDATE_TAB', entityId: savedId, version: saved.version, timestamp: Date.now(), payload }, { canWait });
     telemetry.track('tab_updated', { entityId: savedId });
 }
 
@@ -132,6 +139,7 @@ async function handleRemoved(chromeTabId: number, windowClosing: boolean): Promi
 }
 
 export async function removeSavedTab(savedId: string): Promise<void> {
+    addressSince.delete(savedId);
     const sync = SyncManager.getInstance();
     const version = (await sync.getDerivedState()).tabs[savedId]?.version ?? 1;
     await sync.handleLocalMutation({ type: 'REMOVE_TAB', entityId: savedId, version, timestamp: Date.now(), payload: { id: savedId } });
