@@ -20,6 +20,7 @@ function storageArea() {
 /** A small working browser: tabs really open, close and fire events, and storage really stores. */
 export function installFakeChrome() {
     let nextId = 100;
+    let macFullScreen = false;
     const tabs = new Map<number, any>();
     const windows = new Map<number, any>([[1, { id: 1, state: 'normal', focused: true }], [2, { id: 2, state: 'normal' }]]);
     const windowRemoved = event();
@@ -63,8 +64,10 @@ export function installFakeChrome() {
         storage: { local: storageArea(), session: storageArea() },
         windows: {
             onRemoved: windowRemoved,
-            create: async ({ tabId, state = 'normal' }: any) => {
-                const win = { id: nextId++, state };
+            create: async ({ tabId, state = 'normal', focused }: any) => {
+                // Chrome on a Mac in full screen shows a window that was asked for with focused: false, whatever its state
+                const shown = macFullScreen && focused === false;
+                const win = { id: nextId++, state: shown ? 'fullscreen' : state, shown };
                 windows.set(win.id, win);
                 if (tabId != null) await move(tabId, { windowId: win.id });
                 else await create({ url: 'chrome://newtab/', windowId: win.id, active: true });
@@ -72,7 +75,11 @@ export function installFakeChrome() {
             },
             get: async (id: number) => ({ ...needWindow(id) }),
             getAll: async () => [...windows.values()].map((w) => ({ ...w })),
-            update: vi.fn(async (id: number, props: any) => ({ ...Object.assign(needWindow(id), props) })),
+            update: vi.fn(async (id: number, props: any) => {
+                // ...and while it is still opening, it cannot be minimized either
+                if (needWindow(id).shown) return { ...Object.assign(needWindow(id), { state: 'normal', shown: false }) };
+                return { ...Object.assign(needWindow(id), props) };
+            }),
             remove: async (id: number) => {
                 needWindow(id);
                 for (const t of [...tabs.values()]) if (t.windowId === id) close(t.id, true);
@@ -103,6 +110,7 @@ export function installFakeChrome() {
             events.onUpdated.fire(id, { url }, tabs.get(id));
             events.onUpdated.fire(id, { title }, tabs.get(id));
         },
+        useMacFullScreen: () => { macFullScreen = true; },
         /** Tabs in sight, optionally of one window */
         urls: (windowId?: number) => [...tabs.values()]
             .filter((t) => windows.get(t.windowId)?.state !== 'minimized' && (windowId == null || t.windowId === windowId)).map((t) => t.url),

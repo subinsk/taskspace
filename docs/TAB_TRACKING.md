@@ -29,6 +29,8 @@ website ──postMessage──> content script ──> service worker ──> c
 - **A switch hides tabs, it does not close them.** They wait in one minimized window and stay linked to their saved tab,
   so a page comes back as it was left. If a hidden tab was changed on another computer, it loads the new address when it
   is shown. After a restart, or if someone closes that window, the tabs are opened again from what is saved.
+- **Do not ask for the hidden window with `focused: false`.** On a Mac in full screen Chrome then shows it and switches to
+  it, instead of minimizing it.
 - **The hidden window never stays alone.** When the last window in sight closes, it closes too. Otherwise Chrome would
   seem closed while still running.
 - **A group can have its own window** (`ownWindows`). New tabs there are saved to that group, and switching leaves it

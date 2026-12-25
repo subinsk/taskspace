@@ -35,12 +35,13 @@ export async function hideTabs(chromeTabIds: number[]): Promise<void> {
     while (hiddenWindowId == null && rest.length > 0) {
         const [first, ...others] = rest;
         rest = others;
-        const created = await chrome.windows.create({ tabId: first, state: 'minimized', focused: false })
+        // Never add focused: false. On a Mac in full screen, Chrome (seen in 159) then shows the window and switches to it.
+        const created = await chrome.windows.create({ tabId: first, state: 'minimized' })
             .catch((err) => void errorLogger.log(err as Error, { context: 'hide_tab' }));
         if (created?.id == null) continue;
         hiddenWindowId = created.id;
         await tabSession.setHiddenWindow(created.id);
-        // Chrome ignores the wish above when it was started with a fixed window size
+        // Chrome ignores the wish above when it was started with a fixed window size, and a Mac takes a moment
         if (created.state !== 'minimized') await chrome.windows.update(created.id, { state: 'minimized' });
     }
     if (hiddenWindowId != null) await moveTabs(rest, hiddenWindowId);
