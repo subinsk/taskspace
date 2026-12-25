@@ -81,7 +81,7 @@ Enter the username and password of the reviewer's account. Keep that account: ev
 its password in this repository.
 
 > 1. Install the extension. The TaskSpace website opens in a pinned tab.
-> 2. Choose "Sign in with email and password" and use the account above.
+> 2. In that tab, open https://taskspace-red.vercel.app/login?password and use the account above.
 > 3. You land in a group. Open a few websites in new tabs: they appear in the group.
 > 4. Choose "New group" in the sidebar and open it: the first group's tabs move to a minimized
 >    window.

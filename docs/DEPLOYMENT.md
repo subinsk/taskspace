@@ -143,7 +143,7 @@ Add these environment variables:
 |-----|-------|
 | `NEXT_PUBLIC_API_URL` | Your Render backend URL followed by `/api/v1` |
 | `NEXT_PUBLIC_SUPPORT_EMAIL` | Contact address shown on the privacy and terms pages. Without it, they link to the GitHub issues page |
-| `NEXT_PUBLIC_GOOGLE_SIGN_IN` | `1` makes Google the way to sign in and sign up. The password form stays behind a link on the sign-in page. Only after the backend has its Google settings |
+| `NEXT_PUBLIC_GOOGLE_SIGN_IN` | `1` makes Google the way to sign in and sign up. The password form is then only at `/login?password`, which nothing links to. Only after the backend has its Google settings |
 
 ### Step 4: Deploy
 1. Click **Deploy**

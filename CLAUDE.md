@@ -27,19 +27,19 @@ To build the store package, `taskspace-extension/.env.production` (not in git) n
 
 - It should behave like Workona: switching group hides the other tabs in one minimized window and never reloads them.
 - No tasks, and no integrations with other apps (Google Docs, Asana and so on).
-- New people sign up only with Google (`NEXT_PUBLIC_GOOGLE_SIGN_IN=1` on Vercel). Password sign-in stays behind a link,
-  because the Chrome Web Store reviewer uses it for every update.
+- New people sign up only with Google (`NEXT_PUBLIC_GOOGLE_SIGN_IN=1` on Vercel, `PASSWORD_SIGN_UP=0` on Render).
+  The site shows no password form. It still exists at `/login?password`, linked nowhere, for the Chrome Web Store reviewer.
 - No email is sent, so there is no password reset. Contact is the GitHub issues page.
 
 ## Still open (25 December 2026)
 
-- A real Google sign-in on the live site has not been confirmed. Once it has, set `PASSWORD_SIGN_UP=0` on Render.
 - Google's sign-in page shows the backend's address instead of "TaskSpace" until the app is verified in Google Cloud.
 
 ## Testing traps
 
-- With Google sign-in on, AUTH-1, AUTH-2 and SHARE-1 cannot pass against the live site: they fill in the password forms.
-- With `PASSWORD_SIGN_UP=0`, no live browser test can run, because each one signs up through the API.
+- The browser tests sign up with a password, so they cannot run against the live site while `PASSWORD_SIGN_UP=0`. Run them
+  locally. To run them live, remove that setting for the time of the test. AUTH-1, AUTH-2 and SHARE-1 also need the website
+  without `NEXT_PUBLIC_GOOGLE_SIGN_IN`.
 - Live tests leave `…@test.local` accounts in the live database. Delete those, and never the reviewer's account.
 - Run the extension's unit tests from a path with a capital drive letter (`D:/…`).
 - Use two or three browser test workers at most on this computer: more fill up its memory and disk.
