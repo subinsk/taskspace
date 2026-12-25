@@ -33,7 +33,11 @@ To build the store package, `taskspace-extension/.env.production` (not in git) n
 
 ## Still open (25 December 2026)
 
-- Google's sign-in page shows the backend's address instead of "TaskSpace" until the app is verified in Google Cloud.
+- Google's sign-in page shows the backend's address instead of "TaskSpace" until Google has verified the branding. Both
+  addresses were proven in Search Console on 25 December 2026, and Google asks to wait 24 hours after that. Then, in Google
+  Cloud: Google Auth Platform > Branding > the (i) button > View issues > "I have fixed the issues" > Proceed, and
+  "Publish branding" once it is accepted.
+- Keep `googlee23b48f13a026003.html` on the website and the backend: it is the proof, and Google checks it again.
 
 ## Testing traps
 
