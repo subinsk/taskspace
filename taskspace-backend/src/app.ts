@@ -44,6 +44,12 @@ import { authRoutes } from './api/routes/authRoutes';
 // Passport initialization
 app.use(passport.initialize());
 
+// Proves to Google who owns this address, so its sign-in page can show TaskSpace's name. Keep it, or the name goes away
+const googleProof = 'googlee23b48f13a026003.html';
+app.get(`/${googleProof}`, (_req, res) => {
+    res.type('html').send(`google-site-verification: ${googleProof}`);
+});
+
 // FIX #25: Health check with DB ping
 app.get('/health', async (_req, res) => {
     let dbStatus: 'ok' | 'error' = 'ok';
