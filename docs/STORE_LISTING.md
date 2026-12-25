@@ -6,7 +6,7 @@ What to enter in the [developer dashboard](https://chrome.google.com/webstore/de
 ## Before you upload
 - Build `extension.zip` as described in [DEPLOYMENT.md](DEPLOYMENT.md). Raise `version` in
   `taskspace-extension/src/manifest.json` for every upload after the first.
-- The website must be live: the reviewer signs up there.
+- The website must be live: the reviewer signs in there.
 - Enter and verify a contact address on the dashboard's **Settings** page.
 
 ## Store listing tab

@@ -1,0 +1,45 @@
+# TaskSpace: notes for a new Claude session
+
+Read [README.md](README.md) for the folders and local setup, and [docs/README.md](docs/README.md) for the guides. This file
+holds what those do not say: what is live, how to release, and what was decided. This repository is public, so never put
+passwords, keys or personal details here.
+
+## What is live
+
+| Part | Where | How it is published |
+|---|---|---|
+| Website | https://taskspace-red.vercel.app (Vercel) | By hand: `npx vercel deploy --prod --yes` in `taskspace-website`, on `main`. Pushing does not publish it |
+| Backend | https://taskspace-backend-snj4.onrender.com (Render, free) | By itself, when `main` changes in `taskspace-backend`. Health: `/health` |
+| Database | Neon Postgres | `npm run db:create-tables` before deploying a backend that needs new tables |
+| Extension | [Chrome Web Store](https://chromewebstore.google.com/detail/taskspace/eonkcjfoigelclckegachhoknpbmoknd), 1.0.0 since 25 December 2026 | Upload `extension.zip`, see [docs/STORE_LISTING.md](docs/STORE_LISTING.md) |
+
+To build the store package, `taskspace-extension/.env.production` (not in git) needs
+`VITE_WEBSITE_URL=https://taskspace-red.vercel.app` and
+`VITE_API_BASE_URL=https://taskspace-backend-snj4.onrender.com/api/v1`. Raise `version` in `src/manifest.json` each time.
+
+## Releasing
+
+- Work on a branch and merge with a pull request. `taskspace-website` is a separate repository (a submodule): merge there
+  first, then commit the new submodule version here.
+- Changing the website's address or the backend's breaks the published extension, which is built for exactly these two.
+
+## Decisions
+
+- It should behave like Workona: switching group hides the other tabs in one minimized window and never reloads them.
+- No tasks, and no integrations with other apps (Google Docs, Asana and so on).
+- New people sign up only with Google (`NEXT_PUBLIC_GOOGLE_SIGN_IN=1` on Vercel). Password sign-in stays behind a link,
+  because the Chrome Web Store reviewer uses it for every update.
+- No email is sent, so there is no password reset. Contact is the GitHub issues page.
+
+## Still open (25 December 2026)
+
+- A real Google sign-in on the live site has not been confirmed. Once it has, set `PASSWORD_SIGN_UP=0` on Render.
+- Google's sign-in page shows the backend's address instead of "TaskSpace" until the app is verified in Google Cloud.
+
+## Testing traps
+
+- With Google sign-in on, AUTH-1, AUTH-2 and SHARE-1 cannot pass against the live site: they fill in the password forms.
+- With `PASSWORD_SIGN_UP=0`, no live browser test can run, because each one signs up through the API.
+- Live tests leave `…@test.local` accounts in the live database. Delete those, and never the reviewer's account.
+- Run the extension's unit tests from a path with a capital drive letter (`D:/…`).
+- Use two or three browser test workers at most on this computer: more fill up its memory and disk.
