@@ -1,17 +1,17 @@
-import { test, expect, groupId, menu, seed, sidebarMenu, withSecondBrowser, WEB } from './fixtures';
+import type { Locator } from '@playwright/test';
+import { test, expect, groupId, menu, seed, sidebarMenu, spaceMenu, spaceOption, switcher, switchSpace, withSecondBrowser, WEB } from './fixtures';
 
 const spaceHref = (id: string) => `/app/workspaces/${id}`;
 
 test('SPACE-1 renaming a space shows everywhere at once and keeps its tabs', async ({ space }) => {
     await seed(space, ['/a1']);
-    await sidebarMenu(space, spaceHref(space.workspaceId));
+    await spaceMenu(space);
     await space.app.getByRole('button', { name: 'Rename', exact: true }).click();
     await space.app.getByRole('dialog').getByLabel('Name').fill('Client work');
     await space.app.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
     await expect(space.app.getByRole('dialog')).toHaveCount(0);
-    for (const place of ['aside', 'main']) {
-        await expect(space.app.locator(`${place} a[href="${spaceHref(space.workspaceId)}"]`)).toContainText('Client work', { timeout: 3000 });
-    }
+    await expect(switcher(space)).toContainText('Client work', { timeout: 3000 });
+    await expect(space.app.locator(`main a[href="${spaceHref(space.workspaceId)}"]`)).toContainText('Client work', { timeout: 3000 });
     expect((await space.tree()).workspace.title).toBe('Client work');
     await space.expectOpen(['/a1']);
 });
@@ -36,12 +36,14 @@ test('SPACE-2 a group can be renamed from the page and the sidebar, and keeps re
 test('SPACE-3 deleting a space closes its tabs and leaves it for good', async ({ space }) => {
     const other = await space.createSpace('Other');
     await seed(space, ['/a1', '/a2']);
-    await sidebarMenu(space, spaceHref(space.workspaceId));
+    await spaceMenu(space);
     await space.app.getByRole('button', { name: 'Delete space', exact: true }).click();
     await space.app.getByRole('button', { name: 'Delete', exact: true }).click();
     await space.expectOpen([]);
     await space.expectLeft(space.workspaceId);
-    await expect(space.app.locator(`aside a[href="${spaceHref(space.workspaceId)}"]`)).toHaveCount(0);
+    await switcher(space).click();
+    await expect(spaceOption(space, other.id)).toBeVisible();
+    await expect(spaceOption(space, space.workspaceId)).toHaveCount(0);
 
     const left = (await space.api('GET', '/workspaces')).map((w: { id: string }) => w.id);
     expect(left).toContain(other.id);
@@ -76,13 +78,38 @@ test('SPACE-5 a group can be deleted from the sidebar', async ({ space }) => {
 test('SPACE-6 each space has its own colour, and the page takes it', async ({ space }) => {
     const other = await space.createSpace('Other');
     await space.app.reload();
-    const colour = (selector: string) => space.app.locator(selector).evaluate((e) => getComputedStyle(e).getPropertyValue('--space'));
-    const inSidebar = (id: string) => colour(`aside a[href="${spaceHref(id)}"]`);
-    await expect(space.app.locator(`aside a[href="${spaceHref(other.id)}"]`)).toBeVisible();
-    const [first, second] = [await inSidebar(space.workspaceId), await inSidebar(other.id)];
+    const colour = (of: Locator) => of.evaluate((e) => getComputedStyle(e).getPropertyValue('--space'));
+    const page = space.app.locator('main');
+    await switcher(space).click();
+    await expect(spaceOption(space, other.id)).toBeVisible();
+    const [first, second] = [await colour(spaceOption(space, space.workspaceId)), await colour(spaceOption(space, other.id))];
     expect(first).not.toBe(second);
 
-    await expect.poll(() => colour('main')).toBe(first);
-    await space.app.locator(`aside a[href="${spaceHref(other.id)}"]`).click();
-    await expect.poll(() => colour('main')).toBe(second);
+    await expect.poll(() => colour(page)).toBe(first);
+    await spaceOption(space, other.id).click();
+    await expect.poll(() => colour(page)).toBe(second);
+    await expect.poll(() => colour(switcher(space))).toBe(second);
+});
+
+test('SPACE-7 the sidebar shows one space, and the switcher goes to another', async ({ space }) => {
+    const other = await space.createSpace('Other');
+    await space.app.reload();
+    const groups = space.app.getByRole('navigation', { name: 'Groups' }).getByRole('link');
+    await expect(groups).toHaveText(['All groups', 'Untitled', 'Alpha', 'Beta']);
+
+    await switchSpace(space, other.id);
+    await expect(switcher(space)).toContainText('Other');
+    await expect(space.app.getByRole('group', { name: 'Spaces' })).toHaveCount(0);
+    await expect(groups).toHaveText(['All groups', 'Untitled']);
+
+    // With the keyboard alone. The list starts at the space on screen
+    await switcher(space).press('Enter');
+    await expect(spaceOption(space, other.id)).toBeFocused();
+    await space.app.keyboard.press('Escape');
+    await expect(switcher(space)).toBeFocused();
+    await space.app.keyboard.press('Enter');
+    await expect(spaceOption(space, other.id)).toBeFocused();
+    while (!(await spaceOption(space, space.workspaceId).evaluate((e) => e === document.activeElement))) await space.app.keyboard.press('ArrowDown');
+    await space.app.keyboard.press('Enter');
+    await expect(groups).toHaveText(['All groups', 'Untitled', 'Alpha', 'Beta']);
 });

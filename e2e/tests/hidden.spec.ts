@@ -136,7 +136,7 @@ test('KEYS-4 shortcuts open TaskSpace when it is not open', async ({ space }) =>
     await expect(space.app.getByRole('dialog', { name: 'Search' })).toBeVisible();
     await space.app.keyboard.press('Escape');
     await space.shortcut('new-space');
-    await expect(space.app.getByPlaceholder('Space name')).toBeFocused();
+    await expect(space.app.getByRole('dialog', { name: 'New space' }).getByLabel('Name')).toBeFocused();
 });
 
 test('KEYS-5 Chrome accepts the suggested keys', async ({ rig }) => {
